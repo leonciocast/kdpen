@@ -25,8 +25,9 @@ export default function PdfPreview({ bytes, page, label }: { bytes: ArrayBuffer 
     (async () => {
       try {
         const pdfjs = await loadPdfJs();
-        const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes.slice(0)) }).promise;
-        cleanup = () => void doc.destroy();
+        const task = pdfjs.getDocument({ data: new Uint8Array(bytes.slice(0)) });
+        cleanup = () => void task.destroy();
+        const doc = await task.promise;
         if (cancelled) return;
         const p = await doc.getPage(Math.min(Math.max(1, page), doc.numPages));
         const canvas = ref.current;

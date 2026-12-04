@@ -153,16 +153,17 @@ export default function BookPreview(props: Props) {
     let loaded: LoadedDoc | null = null;
     (async () => {
       const pdfjs = await loadPdfJs();
-      const d = await pdfjs.getDocument({ data: new Uint8Array(pdf.bytes.slice(0)) }).promise;
-      if (cancelled) return void d.destroy();
-      loaded = { doc: d, version: pdf.version };
+      const task = pdfjs.getDocument({ data: new Uint8Array(pdf.bytes.slice(0)) });
+      const d = await task.promise;
+      if (cancelled) return void task.destroy();
+      loaded = { doc: d, task, version: pdf.version };
       setDoc(loaded);
     })().catch(() => {});
     return () => {
       cancelled = true;
       // Keep the old document alive briefly so in-flight renders can finish.
       const old = loaded;
-      if (old) window.setTimeout(() => void old.doc.destroy(), 4000);
+      if (old) window.setTimeout(() => void old.task.destroy(), 4000);
     };
   }, [pdf]);
   const pdfIndex = useMemo(() => {

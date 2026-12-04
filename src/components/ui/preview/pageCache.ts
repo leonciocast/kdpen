@@ -4,10 +4,12 @@
  * The last image of every page key is kept, so a page that moved keeps its
  * picture while the book is rebuilt in the background.
  */
-import type { PDFDocumentProxy } from "pdfjs-dist";
+import type { PDFDocumentProxy, PDFDocumentLoadingTask } from "pdfjs-dist";
 
 export interface LoadedDoc {
   doc: PDFDocumentProxy;
+  /** pdf.js 6 has no doc.destroy(); the loading task owns cleanup. */
+  task: PDFDocumentLoadingTask;
   version: number;
 }
 
