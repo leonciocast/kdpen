@@ -6,6 +6,7 @@
 // checks it (KDP page size, even page count, expected content). A run fails on any console
 // error, page error, unhandled rejection, failed request, error toast or error screen.
 import { chromium } from "playwright";
+import { signInEveryContext } from "./lib/e2e-signin.mjs";
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 
@@ -478,6 +479,7 @@ const runs = [...(ONLY_FUZZ ? [] : MATRIX)];
 for (const tool of TOOLS) for (let i = 1; i <= FUZZ; i++) runs.push(fuzzRun(tool, i));
 console.log(`${runs.length} runs (${ONLY_FUZZ ? 0 : MATRIX.length} matrix + ${FUZZ * TOOLS.length} fuzz), ${WORKERS} workers`);
 let browser = await chromium.launch();
+signInEveryContext(browser, BASE);
 // A crashed browser (box hiccup) is a harness problem, not an app one: relaunch and retry that run once.
 const browserCrashed = (res) => res.problems.some((p) => /has been closed|Browser closed|Target crashed/.test(p));
 const FROM = Number(arg("from", 0));
@@ -489,7 +491,7 @@ await Promise.all(
       const idx = cursor++;
       let res = await run(browser, runs[idx], idx).catch((e) => ({ spec: runs[idx], problems: [`harness: ${e.message}`], secs: 0, log: [] }));
       if (browserCrashed(res) || /harness/.test(res.problems[0] ?? "")) {
-        if (!browser.isConnected()) browser = await chromium.launch();
+        if (!browser.isConnected()) browser = signInEveryContext(await chromium.launch(), BASE);
         console.log(`  … retrying [${idx}] after a browser crash`);
         res = await run(browser, runs[idx], idx).catch((e) => ({ spec: runs[idx], problems: [`harness: ${e.message}`], secs: 0, log: [] }));
       }

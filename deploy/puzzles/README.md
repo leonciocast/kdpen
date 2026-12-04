@@ -1,0 +1,55 @@
+# Deploying puzzles.booktol.com (draft, for Leoncio)
+
+Nothing here has been run. Agents don't deploy, touch DNS or AWS, or set `BOOKTOL_ALLOW_*` / `BOOKTOL_RELEASE_APPROVED`.
+
+**Where it runs:** the same Booktol EC2 host as booktol.com, keywords.booktol.com, ads.booktol.com and kdp.booktol.com
+(they all resolve to the same address today, behind nginx 1.24 on Ubuntu, with one Let's Encrypt certificate per host).
+It follows the ads/keywords pattern: a systemd service running `next start` on a local port (3090 here), and an nginx
+server block that proxies to it.
+
+## Order of steps
+
+0. **booktol.com first.** puzzles.booktol.com sends people to `https://booktol.com/auth/puzzles-sso` to sign in.
+   That page, and the allow-list entry that lets booktol.com hand the session back to
+   `https://puzzles.booktol.com/auth/callback`, must be live on booktol.com before this site goes up
+   (see `docs/booktol-auth.md`, "booktol.com change"). Until then, signed-out visitors would land on a booktol.com 404.
+
+1. **DNS (Route 53, hosted zone booktol.com).** Add `puzzles.booktol.com`, type A, the same IPv4 address the other
+   Booktol subdomains use (copy it from the existing `keywords.booktol.com` record), TTL 300. Check with
+   `dig +short puzzles.booktol.com` before step 2.
+
+2. **Certificate (on the EC2 host).** Install the HTTP bootstrap block, then ask Let's Encrypt (webroot, like ads):
+   ```bash
+   sudo install -m 0644 nginx-puzzles.booktol.com.http.conf /etc/nginx/sites-available/puzzles-booktol
+   sudo ln -sfn /etc/nginx/sites-available/puzzles-booktol /etc/nginx/sites-enabled/puzzles-booktol
+   sudo mkdir -p /var/www/certbot && sudo nginx -t && sudo systemctl reload nginx
+   sudo certbot certonly --webroot -w /var/www/certbot -d puzzles.booktol.com
+   ```
+   Renewal is handled by the certbot timer already on the host (`systemctl list-timers | grep certbot`).
+
+3. **Server env file** `/var/www/puzzles-web/shared/.env` (owner ubuntu:www-data, mode 0640). Names only:
+   - `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`: the same Booktol user pool and web app client booktol.com uses.
+   - `BEDROCK_DISABLED=1` (keep; AI mysteries stay off).
+   - Nothing else is needed: the sign-in, plan-check and pricing URLs default to booktol.com.
+   No AWS keys go in this file while AI mysteries are off.
+
+4. **Deploy** (from the Mac, on the approved commit):
+   `HOST=ubuntu@<booktol-ec2-host> KEY_PATH=<ssh key> bash deploy/puzzles/deploy.sh --approved <sha>`
+   It runs lint, tests and the build locally, uploads to a new release folder, builds there, switches the `current`
+   symlink, restarts `puzzles-web`, and **refuses to finish (rolls back) unless a signed-out visit is redirected
+   to Booktol sign-in and the API answers 401**, so the tools can't go live open. Then it installs the HTTPS nginx block.
+
+5. **Smoke test as a real user:** signed out → Booktol sign-in → back to the tool; a non-paying test account sees
+   the upgrade screen; a paying account can make and download a book.
+
+6. **Booktol KDP Create links** (booktol.com/kdp-create Activity books "Open tool"):
+   - Word search: `https://puzzles.booktol.com/word-search?type=classic`
+   - Sudoku: `https://puzzles.booktol.com/sudoku`
+   - Crossword: `https://puzzles.booktol.com/cross-word`
+
+## Rollback
+`ln -sfn "$(cat /var/www/puzzles-web/shared/previous-release)" /var/www/puzzles-web/current && sudo systemctl restart puzzles-web`.
+To take the site down entirely: `sudo systemctl stop puzzles-web` (nginx then answers 502) or remove the nginx site link.
+
+## Watch
+Ask AWS Server Health to add `https://puzzles.booktol.com/api/version` (public, 200) and the certificate expiry to its checks.

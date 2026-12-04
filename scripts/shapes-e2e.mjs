@@ -3,6 +3,7 @@
 // check the puzzles are re-fitted (masked grid in the editor / review, outline drawn),
 // manual placement stays inside the shape, then export and check the PDF. Screenshots -> review/shapes-e2e/.
 import { chromium } from "playwright";
+import { signInEveryContext } from "./lib/e2e-signin.mjs";
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 
@@ -11,6 +12,7 @@ const OUT = "review/shapes-e2e";
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch();
+signInEveryContext(browser, BASE);
 const ctx = await browser.newContext({ viewport: { width: 1360, height: 940 }, acceptDownloads: true });
 const page = await ctx.newPage();
 const errors = [];

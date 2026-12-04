@@ -2,12 +2,14 @@
 // Tabs, animal sub-groups, search, recently used, suggested-for-theme, mix from
 // category. Screenshots of each category -> review/categories/.
 import { chromium } from "playwright";
+import { signInEveryContext } from "./lib/e2e-signin.mjs";
 import fs from "node:fs";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const OUT = "review/categories";
 fs.mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch();
+signInEveryContext(browser, BASE);
 const ctx = await browser.newContext({ viewport: { width: 1360, height: 940 }, acceptDownloads: true });
 const page = await ctx.newPage();
 const errors = [];

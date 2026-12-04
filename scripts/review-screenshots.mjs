@@ -2,6 +2,7 @@
 // Walks every tool like a user (incl. a 10,000-word word search book and a 100-sudoku book),
 // saves screenshots + PDFs into review/ and prints timings. Fails on console errors.
 import { chromium } from "playwright";
+import { signInEveryContext } from "./lib/e2e-signin.mjs";
 import fs from "node:fs";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -13,6 +14,7 @@ const shot = async (page, name, full = true) => {
   await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: full });
 };
 const browser = await chromium.launch();
+signInEveryContext(browser, BASE);
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
 const page = await ctx.newPage();
 const errors = [];

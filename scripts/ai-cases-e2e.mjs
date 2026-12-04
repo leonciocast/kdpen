@@ -4,6 +4,7 @@
 //    review (stats, ⋯ regenerate one case, replace confirm, a second new mystery) → build & check → PDF.
 // Fails on console errors, page errors, failed requests or error toasts. Screenshots -> review/ai-magic/.
 import { chromium } from "playwright";
+import { signInEveryContext } from "./lib/e2e-signin.mjs";
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 
@@ -13,6 +14,7 @@ const OUT = process.env.OUT ?? "review/ai-magic";
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch();
+signInEveryContext(browser, [SETUP, MOCK]);
 const checks = [];
 const errors = [];
 const check = (ok, s) => checks.push(`${ok ? "✓" : "✗"} ${s}`);

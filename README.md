@@ -7,6 +7,11 @@ Stack: Next.js 16 (App Router, Turbopack), React 19, TypeScript 5.9, Bootstrap 5
 
 ## Run it
 
+> **Paid-only:** every page and API route needs a signed-in Booktol user with an active plan (see `docs/booktol-auth.md`).
+> Without `COGNITO_USER_POOL_ID` / `COGNITO_CLIENT_ID` the site stays closed. For local work, run the fake booktol.com
+> (`node scripts/mock-booktol.mjs`) and start the app with the env listed at the top of that file; the e2e scripts then sign
+> in as its "paid" user. Deploy draft: `deploy/puzzles/README.md`.
+
 ```bash
 npm install
 npm run dev                              # http://localhost:3000 (development)

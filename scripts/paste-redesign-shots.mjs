@@ -1,12 +1,14 @@
 // Screens of the paste review (word search + crossword, notes closed/open, narrow width).
 // node scripts/paste-redesign-shots.mjs before|after   (server on :3000)
 import { chromium } from "playwright";
+import { signInEveryContext } from "./lib/e2e-signin.mjs";
 import fs from "node:fs";
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const TAG = process.argv[2] ?? "after";
 const OUT = "review/paste-redesign";
 fs.mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch();
+signInEveryContext(browser, BASE);
 const errors = [];
 async function run(width, height, name, tool) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: width < 600 ? 2 : 1 });

@@ -14,8 +14,9 @@ export const isMock = () => process.env.BEDROCK_MOCK === "1";
 
 /** True when credentials for the standard AWS chain look present (never reads or returns them). */
 export function aiConfigured(): boolean {
-  if (process.env.BEDROCK_DISABLED === "1") return false;
-  if (isMock()) return true;
+  if (isMock()) return true; // the local mock never calls AWS
+  // Off unless explicitly turned on: BEDROCK_DISABLED defaults to "1"; set it to "0" to allow real Bedrock.
+  if ((process.env.BEDROCK_DISABLED ?? "1").trim() !== "0") return false;
   const e = process.env;
   if (e.AWS_ACCESS_KEY_ID && e.AWS_SECRET_ACCESS_KEY) return true;
   if (e.AWS_BEARER_TOKEN_BEDROCK || e.AWS_PROFILE || e.AWS_WEB_IDENTITY_TOKEN_FILE || e.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI || e.AWS_CONTAINER_CREDENTIALS_FULL_URI) return true;
@@ -96,9 +97,13 @@ export function startJob(req: GenerateRequest, ip: string): Job | string {
     .finally(() => clearTimeout(timer));
   return job;
 }
-export const getJob = (id: string) => jobs.get(id);
-export function cancelJob(id: string): boolean {
+/** A job is only visible to the Booktol account that started it. */
+export const getJob = (id: string, owner: string) => {
   const j = jobs.get(id);
+  return j && j.ip === owner ? j : undefined;
+};
+export function cancelJob(id: string, owner: string): boolean {
+  const j = getJob(id, owner);
   if (!j || j.status !== "running") return false;
   j.status = "cancelled";
   j.ctl.abort();

@@ -1,6 +1,8 @@
 // Quick Playwright check of error-proof manual placement and input tidying (server on :3000).
 import { chromium } from "playwright";
+import { signInEveryContext } from "./lib/e2e-signin.mjs";
 const b = await chromium.launch();
+signInEveryContext(b, process.env.BASE_URL ?? "http://localhost:3000");
 const page = await b.newPage({ viewport: { width: 1440, height: 1000 } });
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));
