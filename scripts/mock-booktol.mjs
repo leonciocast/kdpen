@@ -12,7 +12,10 @@ const PORT = Number(process.env.MOCK_PORT ?? 4555);
 const ISS = `http://127.0.0.1:${PORT}`;
 const CLIENT = process.env.MOCK_CLIENT_ID ?? "test-client";
 const { publicKey, privateKey } = await generateKeyPair("RS256", { extractable: true });
-const jwk = { ...(await exportJWK(publicKey)), kid: "mock-1", alg: "RS256", use: "sig" };
+// A new key id every start: the app caches signing keys, and a reused id with a new key would make
+// every token after a mock restart look forged (the "couldn't finish signing you in" screen).
+const KID = `mock-${Date.now().toString(36)}`;
+const jwk = { ...(await exportJWK(publicKey)), kid: KID, alg: "RS256", use: "sig" };
 const PLANS = { paid: "active", free: "none", flaky: "error" };
 
 const send = (res, status, body, type = "application/json") => {
@@ -37,6 +40,10 @@ http
       if (plan === "error") return send(res, 503, { error: "Subscription access temporarily unavailable" });
       return send(res, 200, { active: plan === "active", status: plan ?? "none", plan: plan === "active" ? "monthly" : null, subject: sub });
     }
+    if (url.pathname === "/") {
+      // Where /auth/signout lands: a friendly page instead of an error.
+      return send(res, 200, `<!doctype html><meta charset="utf-8"><title>Signed out</title><body style="font:16px system-ui;padding:3rem"><h1>You're signed out (mock Booktol)</h1><p><a href="${esc(process.env.PUZZLES_ORIGIN ?? "http://localhost:3000")}/word-search">Open the puzzle tools again</a> to sign in as a different test user.</p></body>`, "text/html");
+    }
     const back = url.searchParams.get("returnUrl") ?? "";
     // Like booktol.com, only hand tokens to an allowed callback (here: any loopback app's /auth/callback).
     let ok = false;
@@ -52,7 +59,7 @@ http
     if (url.pathname === "/sso/issue") {
       const sub = url.searchParams.get("as") ?? "paid";
       const token = await new SignJWT({ token_use: "id", email: `${sub}@example.test`, email_verified: true })
-        .setProtectedHeader({ alg: "RS256", kid: "mock-1" }).setSubject(sub).setIssuer(ISS).setAudience(CLIENT).setIssuedAt().setExpirationTime("1h").sign(privateKey);
+        .setProtectedHeader({ alg: "RS256", kid: KID }).setSubject(sub).setIssuer(ISS).setAudience(CLIENT).setIssuedAt().setExpirationTime("1h").sign(privateKey);
       const to = new URL(back);
       to.hash = new URLSearchParams({ token, email: `${sub}@example.test` }).toString();
       res.writeHead(302, { location: to.toString() });
