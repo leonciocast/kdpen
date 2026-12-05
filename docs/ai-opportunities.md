@@ -2,8 +2,8 @@
 
 Under **What is your book about?** on the word search, crossword and sudoku prompts:
 
-1. **Trending on Amazon** header with "Updated <day>" and an info icon (tooltip: *Based on Booktol's daily scan of Amazon bestsellers and book searches.*)
-2. 6–8 trending chips, each with a tag: **High demand** (#8A5200 on #FEF5E5), **Low competition** (#0B6B58 on #E6FFFA) or **Rising** (placeholder #2F4BD6 on #ECF2FF until Designer picks it)
+1. **Trending on Amazon** header with "Updated <day>" and an info icon (tooltip: *Based on Booktol's daily scan of Amazon bestseller lists and search suggestions.*)
+2. 6–8 trending chips (when fewer than 6 are fresh, untagged evergreen chips fill the row; with none, evergreen only), each fresh chip with a tag: **High demand** (#8A5200 on #FEF5E5), **Low competition** (#0B6B58 on #E6FFFA) or **Rising** (#0B6A99 on #E8F7FF, with a 12px trending-up icon)
 3. **Suggested themes** (evergreen chips)
 4. The text input and its helper line
 
@@ -24,7 +24,8 @@ see `docs/opportunity-scanner.md` there). It runs daily on Booktol's server and 
 
 `src/lib/ai/opportunities/feed.ts` reads the endpoint at most every 3 hours (30 minutes after a failure), validates it with zod
 (theme text is restricted to letters, digits, spaces and `'&-`), keeps the last good answer, and per type falls back to
-evergreen when the feed is unset, unreachable, older than the max age, or has fewer than 6 chips. The scanner itself hides
+evergreen when the feed is unset, unreachable, older than the max age, or has no chips for the type; 1–5 fresh chips are topped up
+to 6 with untagged evergreen chips (no duplicates), which then leave the Suggested themes row. The scanner itself hides
 a type whose last good scan is older than 36 hours.
 
 `GET /api/ai/opportunities?type=` (paid members only, `Cache-Control: private, max-age=3600`) answers

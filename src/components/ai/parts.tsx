@@ -106,7 +106,16 @@ export function ThemeField({ value, onChange, placeholder, helper, id = "ai-them
                 {trending.map((c) => (
                   <button key={c.theme} type="button" className={`ai-trend-chip${value === c.theme ? " on" : ""}`} onClick={() => onChange(c.theme)} aria-pressed={value === c.theme} data-testid="ai-trending-chip">
                     {c.theme}
-                    {c.tag && <span className={`ai-trend-tag ${c.tag === "High demand" ? "demand" : c.tag === "Rising" ? "rising" : "open"}`}>{c.tag}</span>}
+                    {c.tag && (
+                      <span className={`ai-trend-tag ${c.tag === "High demand" ? "demand" : c.tag === "Rising" ? "rising" : "open"}`}>
+                        {c.tag === "Rising" && (
+                          <svg className="ai-trend-icon" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                            <path d="M1 9l3.5-3.5 2 2L11 3M7.5 3H11v3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>
+                        )}
+                        {c.tag}
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -137,7 +146,7 @@ export function ThemeField({ value, onChange, placeholder, helper, id = "ai-them
 }
 
 /** Tooltip copy. Says what the data is: Booktol's daily scan of Amazon bestseller lists and book searches. */
-export const TRENDING_NOTE = "Based on Booktol's daily scan of Amazon bestsellers and book searches.";
+export const TRENDING_NOTE = "Based on Booktol's daily scan of Amazon bestseller lists and search suggestions.";
 
 export function SelectField<T extends string>({ id, label, value, options, onChange, helper }: { id: string; label: string; value: T; options: readonly { value: T; label: string }[]; onChange: (v: T) => void; helper?: string }) {
   return (

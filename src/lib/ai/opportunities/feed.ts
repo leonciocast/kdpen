@@ -90,13 +90,21 @@ export function pickChips(feed: ValidFeed | null, tool: OppTool, now = Date.now(
   if (!(age >= -1 && age <= maxAgeDays())) return evergreen;
   const seen = new Set<string>();
   const chips = feed.types[tool].filter((c) => !seen.has(c.theme.toLowerCase()) && seen.add(c.theme.toLowerCase())).slice(0, MAX_CHIPS);
-  if (chips.length < MIN_CHIPS) return evergreen;
-  const lower = new Set(chips.map((c) => c.theme.toLowerCase()));
+  if (!chips.length) return evergreen;
+  // Fewer than MIN_CHIPS fresh themes: trending first, then untagged evergreen chips fill the row.
+  const out: OpportunityChip[] = chips.map(({ theme, tag, score }) => ({ theme, tag, score }));
+  for (const t of EVERGREEN_THEMES) {
+    if (out.length >= MIN_CHIPS) break;
+    if (!seen.has(t.toLowerCase())) {
+      seen.add(t.toLowerCase());
+      out.push({ theme: t });
+    }
+  }
   return {
     source: "amazon",
     updated: feed.asOf,
-    chips: chips.map(({ theme, tag, score }) => ({ theme, tag, score })),
-    evergreen: EVERGREEN_THEMES.filter((t) => !lower.has(t.toLowerCase())),
+    chips: out,
+    evergreen: EVERGREEN_THEMES.filter((t) => !seen.has(t.toLowerCase())),
   };
 }
 

@@ -27,8 +27,22 @@ describe("which chips the prompt gets", () => {
     expect(a.chips[0]).toEqual({ theme: "Murder mystery", tag: "Rising", score: 3 });
     expect(a.evergreen).not.toContain("Travel");
   });
-  it("too few chips, stale, empty or no data: evergreen only", () => {
-    expect(pickChips(parseFeed(feedOf("2026-12-05", 5)), "word-search", NOW).source).toBe("evergreen");
+  it("1-5 fresh chips: trending first, then untagged evergreen up to 6, no duplicates", () => {
+    const f = feedOf("2026-12-05", 4);
+    f.types["word-search"][3] = { ...f.types["word-search"][3], theme: "Space" }; // also an evergreen theme
+    const a = pickChips(parseFeed(f), "word-search", NOW);
+    expect(a.source).toBe("amazon");
+    expect(a.chips.map((c) => c.theme)).toEqual(["Murder mystery", "Christmas", "Cozy winter", "Space", "Ocean animals", "Farm animals"]);
+    expect(a.chips.slice(0, 4).every((c) => c.tag)).toBe(true);
+    expect(a.chips.slice(4)).toEqual([{ theme: "Ocean animals" }, { theme: "Farm animals" }]);
+    expect(a.evergreen).toEqual(["Dinosaurs", "Sports", "Food", "Travel", "Holidays"]);
+    const one = pickChips(parseFeed(feedOf("2026-12-05", 6)), "sudoku", NOW);
+    expect(one.chips).toHaveLength(6);
+    expect(one.chips[0]).toEqual({ theme: "Travel", tag: "High demand", score: 3 });
+    expect(one.chips.filter((c) => c.theme === "Travel")).toHaveLength(1);
+    expect(one.evergreen).not.toContain("Travel");
+  });
+  it("stale, empty or no data: evergreen only", () => {
     expect(pickChips(parseFeed(feedOf("2026-12-02", 8)), "word-search", NOW).source).toBe("evergreen");
     expect(pickChips(parseFeed(feedOf("2026-12-04", 8)), "word-search", NOW).source).toBe("amazon");
     expect(pickChips(parseFeed(feedOf("2026-12-05", 8)), "crossword", NOW).source).toBe("evergreen");
