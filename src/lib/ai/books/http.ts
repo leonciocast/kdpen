@@ -4,7 +4,7 @@
  */
 import type { z } from "zod";
 import { AiError } from "../bedrock";
-import { aiConfigured, isMock } from "../server";
+import { aiBlocked, aiConfigured, isMock, markAiBlocked } from "../server";
 import { requirePaid } from "@/lib/auth/server";
 import type { BooktolUser } from "@/lib/auth/token";
 import { denyMessage, meter, type CostMeter, type DenyReason } from "./meter";
@@ -52,7 +52,7 @@ export function aiRoute<S extends z.ZodType, R extends object>(def: AiRoute<S, R
   return async function POST(request: Request): Promise<Response> {
     const gate = await (def.deps?.gate ?? requirePaid)(request);
     if (gate.denied) return gate.denied;
-    if (!(def.deps?.configured ?? aiConfigured)()) return json(NOT_ON, 503);
+    if (!(def.deps?.configured ?? aiConfigured)() || aiBlocked()) return json(NOT_ON, 503);
     const raw = await request.json().catch(() => undefined);
     const parsed = def.schema.safeParse(raw);
     if (!parsed.success) return json({ error: "Some options are out of range. Please check them and try again.", code: "bad-request" }, 400);
@@ -102,6 +102,8 @@ export function aiRoute<S extends z.ZodType, R extends object>(def: AiRoute<S, R
       settle();
       if (e instanceof AiError) {
         const f = FAIL[e.kind] ?? FAIL.upstream;
+        // AWS said no (access, policy, model or region): pause for everyone rather than fail each member.
+        if (e.kind === "config" && !def.images) markAiBlocked(`${def.op}: ${e.message}`);
         console.warn(`[ai-books] ${def.op} ${e.kind}: ${e.message.slice(0, 200)}`);
         return json({ error: e.kind === "bad-output" && /shorten|theme/i.test(e.message) ? e.message : f.error, code: `ai-${e.kind}` }, f.status);
       }

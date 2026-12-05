@@ -1,5 +1,5 @@
 import { requirePaid } from "@/lib/auth/server";
-import { aiConfigured } from "@/lib/ai/server";
+import { aiAvailable } from "@/lib/ai/server";
 import { imagesEnabled } from "@/lib/ai/books/images";
 import { meter } from "@/lib/ai/books/meter";
 
@@ -16,7 +16,7 @@ export async function GET(request: Request) {
   const c = meter().summary(gate.user.sub, gate.user.trial === true).credits;
   return Response.json(
     {
-      enabled: aiConfigured(),
+      enabled: aiAvailable(),
       pictures: imagesEnabled() || process.env.BEDROCK_MOCK === "1",
       creditsLeft: c.left,
       monthlyCredits: c.monthly,

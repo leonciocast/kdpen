@@ -29,6 +29,21 @@ export function aiConfigured(): boolean {
     return false;
   }
 }
+// ---------------------------------------------------------------- fail safe
+// If AWS refuses Bedrock (no model access, a policy missing, a model not in the region), every member would
+// hit the same wall. One refusal pauses Create with AI for a few minutes: the usage endpoint reports it off
+// (the UI hides the card) and the routes answer "not on" without calling AWS. Nothing is charged.
+const latch = globalThis as unknown as { __aiBlockedUntil?: number };
+export function markAiBlocked(why: string) {
+  const min = Number(process.env.AI_BLOCK_MINUTES ?? 10);
+  latch.__aiBlockedUntil = Date.now() + (Number.isFinite(min) && min > 0 ? min : 10) * 60_000;
+  console.warn(`[ai-books] Bedrock refused (${why.slice(0, 120)}); Create with AI paused until ${new Date(latch.__aiBlockedUntil).toISOString()}`);
+}
+export const aiBlocked = () => (latch.__aiBlockedUntil ?? 0) > Date.now();
+export const clearAiBlock = () => void (latch.__aiBlockedUntil = 0);
+/** Configured and not paused by a recent AWS refusal. */
+export const aiAvailable = () => aiConfigured() && !aiBlocked();
+
 export const modelId = () => process.env.BEDROCK_MODEL_ID ?? DEFAULT_MODEL;
 
 export function llmFor(req: GenerateRequest): Llm {

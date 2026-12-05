@@ -99,6 +99,8 @@ export async function aiPost<T>(path: string, body: unknown, signal?: AbortSigna
   if (j && typeof j === "object" && "credits" in j) applyCredits(j.credits);
   if (!r.ok || !j) {
     const kind = failKindOf(r.status, j?.code);
+    // The server turned AI off (or AWS refused it): hide the entry until the next page load.
+    if (kind === "off" || j?.code === "ai-config") publish({ ...(cached ?? OFF), enabled: false } as AiUsage);
     if (kind === "credits") applyCredits({ creditsLeft: 0 });
     if (kind === "regenerates") applyCredits({ singleRegeneratesLeft: 0 });
     throw new AiFail(kind);

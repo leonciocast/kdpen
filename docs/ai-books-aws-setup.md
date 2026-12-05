@@ -1,8 +1,8 @@
 # Create with AI: AWS steps for Leoncio to approve
 
-Status: **nothing here has been done.** This page lists the exact AWS changes the Create-with-AI
-backend needs, so Leoncio can approve them one by one. Until they are done and `BEDROCK_DISABLED=0`
-is set on purpose, every AI route answers "Create with AI isn't turned on yet" and never calls AWS.
+Status: **approved by Leoncio on Dec 5, 2026 (12:56 PM ET)**; Codex runs them from his Mac following
+`docs/ai-books-golive-codex.md`. This page lists the exact AWS changes the Create-with-AI backend needs.
+While `BEDROCK_DISABLED=1`, every AI route answers "Create with AI isn't turned on yet" and never calls AWS.
 Agents never run these steps on their own and never put AWS keys in the repo or in chat.
 
 Approved plan (Dec 5, 2026): Claude Haiku 5.5 for text, Claude Sonnet 5.5 for crossword clue checks
@@ -51,9 +51,12 @@ Use an **EC2 instance role**, not an IAM user with keys: nothing to store or rot
 If the instance already has a role, add this as an inline policy on it; otherwise create role `puzzles-web-bedrock`
 (trusted entity: EC2), attach the policy, and attach the role's instance profile to the instance.
 
-With a role there are no keys in the environment, so the app can't tell credentials exist: when the switch-on
-happens (step with Leoncio's yes), the env file also needs `BEDROCK_USE_INSTANCE_ROLE=1` next to `BEDROCK_DISABLED=0`.
-It does nothing while `BEDROCK_DISABLED=1`.
+With a role there are no keys in the environment, so the app can't tell credentials exist: the unit sets
+`BEDROCK_USE_INSTANCE_ROLE=1` next to `BEDROCK_DISABLED=0` (and points `AWS_CONFIG_FILE` /
+`AWS_SHARED_CREDENTIALS_FILE` at `/dev/null`, so only the role is used). It does nothing while `BEDROCK_DISABLED=1`.
+
+**For this launch (text only) leave out the `StabilityImagesUsWest2` statement**: pictures stay off
+(`AI_IMAGES_ENABLED=0`). Add it in a later, separate approval.
 
 ```json
 {
@@ -126,22 +129,28 @@ Bedrock policy at 100% is possible later; it would be a separate approval.
 
 ## 5. Turning it on (needs Leoncio's yes, after steps 2–4 and a merged, deployed release)
 
-In `/var/www/puzzles-web/shared/.env` and the unit (`Environment=BEDROCK_DISABLED=1` in
-`deploy/puzzles/puzzles-web.service` overrides the env file today, so the unit line must change in a reviewed PR):
+The settings live in `deploy/puzzles/puzzles-web.service` (reviewed in the PR), not in the env file:
 
 ```
-BEDROCK_DISABLED=0
-AWS_REGION=us-east-1
-# optional, defaults shown:
-# AI_TEXT_MODEL_ID=global.anthropic.claude-haiku-5-5
-# AI_CHECK_MODEL_ID=global.anthropic.claude-sonnet-5-5
-# AI_USAGE_DIR=/var/www/puzzles-web/shared/ai-usage
-# Pictures stay off until Stability is confirmed:
-# AI_IMAGES_ENABLED=1
-# AI_IMAGE_REGION=us-west-2
+Environment=BEDROCK_DISABLED=0
+Environment=BEDROCK_USE_INSTANCE_ROLE=1
+Environment=AWS_SHARED_CREDENTIALS_FILE=/dev/null
+Environment=AWS_CONFIG_FILE=/dev/null
+Environment=AWS_REGION=us-east-1
+Environment=AI_TEXT_REGION=us-east-1
+Environment=AI_IMAGE_REGION=us-west-2
+Environment=AI_IMAGES_ENABLED=0
+Environment=AI_USAGE_DIR=/var/www/puzzles-web/shared/ai-usage
 ```
 
-Then `sudo systemctl restart puzzles-web` and one signed-in test per tool. Agents never set these on their own.
+systemd lets `EnvironmentFile=` **override** `Environment=` lines, so `/var/www/puzzles-web/shared/.env` must not
+set any of these names. The go-live package removes the old `BEDROCK_DISABLED=1` line from it (backup kept,
+restored on rollback), and `deploy.sh` refuses an env file that sets them.
+
+**Kill switch:** set `Environment=BEDROCK_DISABLED=1` in `/etc/systemd/system/puzzles-web.service`, then
+`sudo systemctl daemon-reload && sudo systemctl restart puzzles-web`. The "Create with AI" cards disappear.
+If AWS refuses a Bedrock call (access, policy, model or region), the app also pauses Create with AI by itself
+for `AI_BLOCK_MINUTES` (10): members see the calm error, no credit is charged, and the cards hide.
 
 ## 6. After turning on: what to watch
 

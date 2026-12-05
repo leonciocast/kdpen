@@ -10,8 +10,21 @@ WorkingDirectory=/var/www/puzzles-web/current
 EnvironmentFile=/var/www/puzzles-web/shared/.env
 Environment=NODE_ENV=production
 Environment=PORT=3090
-# AI mysteries stay off unless this is changed on purpose (and the env file sets BEDROCK_DISABLED=0).
-Environment=BEDROCK_DISABLED=1
+# Create with AI is on (Leoncio's yes, Dec 5 2026). Bedrock is reached through the EC2 instance role, no keys.
+# The env file must NOT set BEDROCK_DISABLED or these AI_* names: EnvironmentFile wins over Environment= lines.
+# To switch AI off again: set BEDROCK_DISABLED=1 here and restart (the UI hides "Create with AI").
+Environment=BEDROCK_DISABLED=0
+Environment=BEDROCK_USE_INSTANCE_ROLE=1
+# Only the instance role: ignore any ~/.aws files the ubuntu user may have for other tools.
+Environment=AWS_SHARED_CREDENTIALS_FILE=/dev/null
+Environment=AWS_CONFIG_FILE=/dev/null
+Environment=AWS_REGION=us-east-1
+# Text: Claude Haiku 5.5 / Sonnet 5.5 global inference profiles, called from us-east-1.
+Environment=AI_TEXT_REGION=us-east-1
+# Pictures (Stability, us-west-2) are not part of this launch: keep AI_IMAGES_ENABLED=0.
+Environment=AI_IMAGE_REGION=us-west-2
+Environment=AI_IMAGES_ENABLED=0
+Environment=AI_USAGE_DIR=/var/www/puzzles-web/shared/ai-usage
 # Explicit Node (Next 16 needs >= 20.9; the system /usr/bin/node is 18 and stays for other apps).
 # Same binary as booktol-web.service. Keep in step with NODE_BIN in deploy.sh (a test checks it).
 ExecStart=/home/ubuntu/.nvm/versions/node/v20.20.2/bin/node /var/www/puzzles-web/current/node_modules/.bin/next start --port 3090 --hostname 127.0.0.1

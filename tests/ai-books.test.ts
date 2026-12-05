@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { AiError, type Llm } from "../src/lib/ai/bedrock";
+import { AiError, bedrockLlm, type Llm } from "../src/lib/ai/bedrock";
 import { aiRoute } from "../src/lib/ai/books/http";
 import { bedrockImages, imagePrompt, imagesEnabled, stubImages, type InvokeSender } from "../src/lib/ai/books/images";
 import { cleanWordList, crosswordCeiling, crosswordWords, planBook, planCeiling, sudokuFrontMatter, wordLists } from "../src/lib/ai/books/jobs";
@@ -13,7 +13,7 @@ import { askJson, bedrockModels, Spend, type Job, type Models } from "../src/lib
 import { clueContainsAnswer, tidyCrosswordAnswer, tidyWordSearchWord } from "../src/lib/ai/books/sanitize";
 import { CrosswordWordsRequest, PlanRequest, SudokuFrontMatterRequest, WordListsRequest } from "../src/lib/ai/books/schemas";
 import { checkPaidAccessDetailed } from "../src/lib/auth/access";
-import { aiConfigured } from "../src/lib/ai/server";
+import { aiAvailable, aiBlocked, aiConfigured, clearAiBlock } from "../src/lib/ai/server";
 import { z } from "zod";
 
 const LIMITS: MeterLimits = { monthlyUsd: 4, trialMonthlyUsd: 1, dailyUsd: 1.5, dailyRequests: 150, dailyImages: 40, trialMonthlyImages: 10, concurrent: 2, monthlyCredits: 40, singleRegenerates: 50, runSteps: 40, runHours: 24 };
@@ -392,7 +392,14 @@ describe("safe defaults", () => {
     process.env.AWS_PROFILE = "x";
     expect(aiConfigured()).toBe(false);
     const unit = fs.readFileSync(path.join(import.meta.dirname, "../deploy/puzzles/puzzles-web.service"), "utf8");
-    expect(unit).toMatch(/^Environment=BEDROCK_DISABLED=1$/m);
+    // Switched on for launch with the instance role; pictures stay off; the ledger lives outside releases.
+    expect(unit).toMatch(/^Environment=BEDROCK_DISABLED=0$/m);
+    expect(unit).toMatch(/^Environment=BEDROCK_USE_INSTANCE_ROLE=1$/m);
+    expect(unit).toMatch(/^Environment=AI_TEXT_REGION=us-east-1$/m);
+    expect(unit).toMatch(/^Environment=AI_IMAGE_REGION=us-west-2$/m);
+    expect(unit).toMatch(/^Environment=AI_IMAGES_ENABLED=0$/m);
+    expect(unit).toMatch(/^Environment=AI_USAGE_DIR=\/var\/www\/puzzles-web\/shared\/ai-usage$/m);
+    expect(unit).not.toMatch(/^Environment=(AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|AWS_PROFILE|BEDROCK_MOCK|BOOKTOL_ALLOW_\w*|BOOKTOL_RELEASE_APPROVED)=/m);
   });
   test("an EC2 instance role counts only when opted in, and never while Bedrock is off", () => {
     for (const k of ["BEDROCK_MOCK", "AWS_PROFILE", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_BEARER_TOKEN_BEDROCK", "AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "AWS_CONTAINER_CREDENTIALS_FULL_URI"]) delete process.env[k];
@@ -404,6 +411,31 @@ describe("safe defaults", () => {
     expect(aiConfigured()).toBe(true);
     delete process.env.BEDROCK_USE_INSTANCE_ROLE;
     expect(aiConfigured()).toBe(false);
+  });
+  test("an AWS refusal pauses Create with AI: calm 503, no credit, card hidden, no more AWS calls", async () => {
+    clearAiBlock();
+    const m = new CostMeter(new MemoryLedger(), LIMITS, clock().now);
+    let calls = 0;
+    const denied = bedrockLlm({ client: { send: async () => { calls++; throw Object.assign(new Error("AccessDeniedException: User arn:aws:sts::123:assumed-role/x is not authorized to perform bedrock:InvokeModel"), { name: "AccessDeniedException" }); } } as never, retries: 3, backoffMs: 1 });
+    const S = z.object({ titles: z.array(z.string()).min(1) });
+    const user = { sub: "member-deny", email: "d@example.com", exp: 9e9 };
+    const route = aiRoute({ op: "t", schema: S, single: () => false, ceiling: () => 0.01, run: async () => (await denied({ system: "s", prompt: "p", maxTokens: 10, tool: { name: "t", description: "d", schema: { type: "object" } } }), {}), deps: { gate: async () => ({ user }), configured: () => true, meter: () => m } });
+    const post = () => new Request("http://x/api/ai/test", { method: "POST", body: JSON.stringify({ titles: ["a", "b"] }) });
+    const first = await route(post());
+    expect(first.status).toBe(503);
+    const j = await first.json();
+    expect(j.code).toBe("ai-config");
+    expect(JSON.stringify(j)).not.toMatch(/AccessDenied|arn:aws|bedrock:/);
+    expect(calls).toBe(1); // a refusal is not retried
+    expect(m.summary(user.sub).credits.used).toBe(0);
+    expect(aiBlocked()).toBe(true);
+    const second = await route(post());
+    expect((await second.json()).code).toBe("not-configured");
+    expect(calls).toBe(1);
+    process.env.BEDROCK_MOCK = "1";
+    expect(aiAvailable()).toBe(false); // /api/ai/usage reports enabled: false, so the card hides
+    clearAiBlock();
+    expect(aiAvailable()).toBe(true);
   });
   test("the plan check tells trials apart from paid members", async () => {
     const reply = (status: string) => (async () => new Response(JSON.stringify({ active: true, status, plan: "monthly", subject: "s1" }), { status: 200, headers: { "content-type": "application/json" } })) as unknown as typeof fetch;
