@@ -66,6 +66,12 @@ for (const w of [1440, 390]) {
       await shot(page, `word-search-selected-${w}`);
       await page.hover(".ai-trend-info");
       await page.waitForTimeout(200);
+      const tip = await page.$eval(".ai-trend-tip", (el) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left, right: r.right, width: r.width, height: r.height, vw: document.documentElement.clientWidth };
+      });
+      if (tip.width > 280 || tip.left < 16 || tip.right > tip.vw - 16 || tip.height > 52) errors.push(`tooltip outside the viewport or too wide at ${w}: ${JSON.stringify(tip)}`);
+      console.log("tooltip", w, JSON.stringify(tip));
       await page.screenshot({ path: `${OUT}/word-search-tooltip-${w}.png`, fullPage: false });
       console.log("shot", `word-search-tooltip-${w}`);
     }
