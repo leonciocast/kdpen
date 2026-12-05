@@ -10,6 +10,8 @@ import CsvDrop, { downloadText } from "@/components/ui/CsvDrop";
 import { tidyHandlers } from "@/components/ui/tidyText";
 import { tidyLines, tidySpaces } from "@/lib/text";
 import { gridForm } from "@/lib/wordsearch/engine";
+import { WordsLanguageToggle, useWordsLanguage } from "@/components/ui/WordsLanguage";
+import { foldAccents } from "@/lib/wordsLang";
 import { LIMITS } from "@/lib/limits";
 import { CsvEntry, csvRowsToEntries, entriesToCsv, normalizeEntry, parseWords, tokenize } from "@/lib/wordsearch/words";
 import { SAMPLE_WORDS, WordEntry } from "./model";
@@ -36,6 +38,7 @@ type Mode = "paste" | "type" | "upload" | "ai";
 const SHOW = 200;
 
 export default function StepWords({ entries, setEntries, flow, wordsPerPuzzle = 20, fixedGrid, onAiLevel, aiLevel }: Props) {
+  const { lang } = useWordsLanguage("word-search");
   const [input, setInput] = useState("");
   const [theme, setTheme] = useState("");
   const [query, setQuery] = useState("");
@@ -82,11 +85,12 @@ export default function StepWords({ entries, setEntries, flow, wordsPerPuzzle = 
       list.map((e) => e.word),
       existing,
       LIMITS.maxGridSize,
-      LIMITS.maxWords
+      LIMITS.maxWords,
+      lang
     );
     const themeOf = new Map<string, string | undefined>();
     for (const e of list) {
-      const key = normalizeEntry(e.word);
+      const key = normalizeEntry(e.word, lang);
       if (!themeOf.has(key)) themeOf.set(key, e.theme ? tidySpaces(e.theme) : undefined);
     }
     res.errors.slice(0, 4).forEach((m) => toast.error(m));
@@ -131,9 +135,9 @@ export default function StepWords({ entries, setEntries, flow, wordsPerPuzzle = 
 
   const themes = useMemo(() => new Set(entries.map((e) => e.theme).filter(Boolean)).size, [entries]);
   const filtered = useMemo(() => {
-    const q = query.trim().toUpperCase();
+    const q = foldAccents(query.trim());
     const list = entries.map((e, i) => ({ ...e, i }));
-    return q ? list.filter((e) => e.word.includes(q) || (e.theme ?? "").toUpperCase().includes(q)) : list;
+    return q ? list.filter((e) => foldAccents(e.word).includes(q) || (e.theme ?? "").toUpperCase().includes(q)) : list;
   }, [entries, query]);
   const typedCount = useMemo(() => tokenize(input).length, [input]);
   const { usage } = useAiUsage();
@@ -220,7 +224,7 @@ export default function StepWords({ entries, setEntries, flow, wordsPerPuzzle = 
     nextLabel: "Find my themes",
     nextTestId: "paste-next",
     onNext: () => {
-      const res = parsePasted(pasted, { maxLetters: LIMITS.maxGridSize });
+      const res = parsePasted(pasted, { maxLetters: LIMITS.maxGridSize, lang });
       const found = res.themes.reduce((n, t) => n + t.items.length, 0);
       if (!found) {
         toast.error("We couldn't find any words in that text. Put one word or phrase per line.");
@@ -229,7 +233,7 @@ export default function StepWords({ entries, setEntries, flow, wordsPerPuzzle = 
       setDrafts(draftsFrom(res));
       return "review";
     },
-    body: <PasteBox value={pasted} onChange={setPasted} example={PASTE_EXAMPLE} maxLetters={LIMITS.maxGridSize} />,
+    body: <PasteBox value={pasted} onChange={setPasted} example={PASTE_EXAMPLE} maxLetters={LIMITS.maxGridSize} lang={lang} />,
   };
 
   const review: Question = {
@@ -246,7 +250,7 @@ export default function StepWords({ entries, setEntries, flow, wordsPerPuzzle = 
       if (!addThemed(drafts) && !entries.length) return false;
       return FINISH;
     },
-    body: <PasteReview themes={drafts} setThemes={setDrafts} wordsPerPuzzle={wordsPerPuzzle} longAt={longAt} longNote={longNote} maxLetters={LIMITS.maxGridSize} />,
+    body: <PasteReview themes={drafts} setThemes={setDrafts} wordsPerPuzzle={wordsPerPuzzle} longAt={longAt} longNote={longNote} maxLetters={LIMITS.maxGridSize} lang={lang} />,
   };
 
   const type: Question = {
@@ -262,9 +266,9 @@ export default function StepWords({ entries, setEntries, flow, wordsPerPuzzle = 
         <label htmlFor="wordInput" className="visually-hidden">
           Words and phrases
         </label>
-        <textarea id="wordInput" className="form-control pg-big-input" rows={9} placeholder={"For example:\nICE CREAM\nSUNSHINE\nBEACH BALL"} value={input} onChange={(e) => setInput(e.target.value)} {...tidyHandlers(setInput)} autoFocus />
+        <textarea id="wordInput" className="form-control pg-big-input" rows={9} placeholder={lang === "es" ? "For example:\nHELADO\nCORAZÓN\nPELOTA DE PLAYA" : "For example:\nICE CREAM\nSUNSHINE\nBEACH BALL"} value={input} onChange={(e) => setInput(e.target.value)} {...tidyHandlers(setInput)} autoFocus />
         <div className="form-text">
-          Letters, numbers, Ñ, spaces and hyphens. Up to {LIMITS.maxGridSize} letters each. Tip: <span className="pg-kbd">Ctrl</span> + <span className="pg-kbd">Enter</span> goes to the next question.
+          {lang === "es" ? "Letters (accents and Ñ are fine), numbers, spaces and hyphens." : "Letters, numbers, Ñ, spaces and hyphens."} Up to {LIMITS.maxGridSize} letters each. Tip: <span className="pg-kbd">Ctrl</span> + <span className="pg-kbd">Enter</span> goes to the next question.
         </div>
       </>
     ),
@@ -382,7 +386,7 @@ export default function StepWords({ entries, setEntries, flow, wordsPerPuzzle = 
                   <span className="pg-num">{e.i + 1}</span>
                   <span className="flex-grow-1 fw-semibold">
                     {e.word}
-                    {e.word.includes(" ") || e.word.includes("-") ? <span className="text-muted small fw-normal ms-2">grid: {gridForm(e.word)}</span> : null}
+                    {gridForm(e.word) !== e.word ? <span className="text-muted small fw-normal ms-2">grid: {gridForm(e.word)}</span> : null}
                   </span>
                   {e.theme && (
                     <span className="pg-badge neutral text-truncate" style={{ maxWidth: 160 }}>
@@ -410,5 +414,6 @@ export default function StepWords({ entries, setEntries, flow, wordsPerPuzzle = 
   };
 
   const questions = [how, ...(mode === "paste" ? [paste, review] : mode === "type" ? [type, themeQ] : mode === "ai" ? [ai.prompt, ai.check] : [upload]), list];
-  return <QuestionFlow questions={questions} flow={flow} />;
+  // "Words: English | Spanish" sits on every manual question; the AI screens carry the same choice in their own step 1.
+  return <QuestionFlow questions={questions.map((q) => (q.key === "ai" || q.key === "ai-check" ? { ...q, toolbar: null } : q))} flow={flow} toolbar={<WordsLanguageToggle tool="word-search" />} />;
 }

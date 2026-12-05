@@ -10,6 +10,8 @@
  * Pure and synchronous: no DOM, no React.
  */
 
+import { foldAccents, type WordsLang } from "../wordsLang";
+
 export interface PastedItem {
   word: string;
   clue?: string;
@@ -36,6 +38,8 @@ export interface PasteResult {
 }
 
 export interface PasteOptions {
+  /** Words language: Spanish keeps á é í ó ú ü ñ in the list (the grid form folds them). Default English. */
+  lang?: WordsLang;
   /** Crossword mode: each line is WORD + clue. */
   clues?: boolean;
   /** Longest word (letters, no spaces) that can go in a grid; longer ones are rejected. */
@@ -64,10 +68,16 @@ export function cleanPaste(text: string): string {
 const EMOJI = /^(?:[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\uFE0F\u200D\u20E3]|\s)+/u;
 const EMOJI_ANY = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\uFE0F\u200D\u20E3]/gu;
 
-/** Uppercase, accents off (Ñ kept), digits and punctuation out, phrases kept. "" when nothing is left. */
-export function normalizeWord(raw: string): string {
-  const s = raw
-    .replace(EMOJI_ANY, " ")
+const ES_KEEP = "ÁÉÍÓÚÜ";
+
+/**
+ * Uppercase, digits and punctuation out, phrases kept. "" when nothing is left.
+ * Accents come off and Ñ stays (English); Spanish also keeps á é í ó ú ü in the list form.
+ */
+export function normalizeWord(raw: string, lang: WordsLang = "en"): string {
+  let pre = raw.normalize("NFC").replace(EMOJI_ANY, " ");
+  if (lang === "es") pre = pre.replace(/[áéíóúüÁÉÍÓÚÜ]/g, (m) => String.fromCharCode(0xe000 + ES_KEEP.indexOf(m.toUpperCase())));
+  const s = pre
     .replace(/[ñ]/g, "\u0001")
     .replace(/[Ñ]/g, "\u0002")
     .normalize("NFD")
@@ -80,16 +90,17 @@ export function normalizeWord(raw: string): string {
     .replace(/['`´\u2018\u2019\u02BC]/g, "")
     .toUpperCase()
     .replace(/[–—_]/g, "-")
-    .replace(/[^A-ZÑ\- ]+/g, " ")
+    .replace(/[^A-ZÑ\uE000-\uE005\- ]+/g, " ")
     .replace(/\s*-\s*/g, "-")
     .replace(/-{2,}/g, "-")
     .replace(/\s+/g, " ")
-    .replace(/^[\s-]+|[\s-]+$/g, "");
+    .replace(/^[\s-]+|[\s-]+$/g, "")
+    .replace(/[\uE000-\uE005]/g, (m) => ES_KEEP[m.charCodeAt(0) - 0xe000]);
   return s;
 }
 
-/** Letters that go into the grid (no spaces or hyphens). */
-export const lettersOf = (w: string) => w.replace(/[\s-]/g, "");
+/** Letters that go into the grid (no spaces or hyphens, accents off, Ñ kept). */
+export const lettersOf = (w: string) => foldAccents(w).replace(/[\s-]/g, "");
 
 /** Tidy a heading into a theme name: no emoji, markers, "Bonus:", counts or trailing colon. */
 export function cleanThemeName(raw: string): string {
@@ -285,12 +296,12 @@ function markHeadings(lines: Line[], clues: boolean): void {
 // ------------------------------------------------------------------ items
 
 /** One item's text → word (and clue). Notes after " - ", in (parentheses) or after ":" are dropped in word mode. */
-function itemFrom(text: string, clues: boolean): { word: string; clue?: string } | { error: string; text: string } {
+function itemFrom(text: string, clues: boolean, lang: WordsLang = "en"): { word: string; clue?: string } | { error: string; text: string } {
   let s = text.trim();
   if (clues) {
     const m = s.match(/^(.+?)(?:\t+|\s+[-–—=]\s+|\s*[–—]\s*|\s*:\s+|\s*\|\s*|\s*=\s*|(?<=\S)-(?=[A-Za-z]))(.+)$/);
     if (!m) return { error: "needs a clue (write WORD - clue)", text: s };
-    const word = normalizeWord(m[1].replace(/\([^)]*\)|\[[^\]]*\]/g, " "));
+    const word = normalizeWord(m[1].replace(/\([^)]*\)|\[[^\]]*\]/g, " "), lang);
     const clue = m[2].replace(/\s+/g, " ").trim().replace(/^["']|["']$/g, "");
     if (!clue) return { error: "needs a clue (write WORD - clue)", text: s };
     return { word, clue };
@@ -298,7 +309,7 @@ function itemFrom(text: string, clues: boolean): { word: string; clue?: string }
   s = s.replace(/\([^)]*\)|\[[^\]]*\]|\{[^}]*\}/g, " ");
   const def = s.split(/\s+[-–—=:]\s+|\s*[–—=]\s*|:\s+/);
   s = def[0];
-  return { word: normalizeWord(s) };
+  return { word: normalizeWord(s, lang) };
 }
 
 function splitItems(text: string, clues: boolean): string[] {
@@ -410,6 +421,7 @@ export function suggestName(words: string[]): string {
 /** Read pasted text into themes and words (see file header for the formats). */
 export function parsePasted(input: string, opts: PasteOptions = {}): PasteResult {
   const clues = !!opts.clues;
+  const lang = opts.lang ?? "en";
   const max = opts.maxLetters ?? DEFAULT_MAX;
   const text = cleanPaste(input);
   const rawLines = text.split("\n");
@@ -450,8 +462,8 @@ export function parsePasted(input: string, opts: PasteOptions = {}): PasteResult
       current = t;
       if (clues) {
         if (!r.clue?.trim()) add(r.word, t, { error: "needs a clue", text: r.word });
-        else add(r.word, t, { word: normalizeWord(r.word), clue: r.clue.trim() });
-      } else add(r.word, t, { word: normalizeWord(r.word) });
+        else add(r.word, t, { word: normalizeWord(r.word, lang), clue: r.clue.trim() });
+      } else add(r.word, t, { word: normalizeWord(r.word, lang) });
     }
     return finish(themes, opts, table.format);
   }
@@ -462,11 +474,11 @@ export function parsePasted(input: string, opts: PasteOptions = {}): PasteResult
     if (l.kind === "blank") continue;
     if (l.kind === "heading") {
       const t = open(l.inline ? l.inline.name : l.text, true);
-      if (l.inline) for (const part of splitItems(l.inline.rest, clues)) add(part, t, itemFrom(part, clues));
+      if (l.inline) for (const part of splitItems(l.inline.rest, clues)) add(part, t, itemFrom(part, clues, lang));
       continue;
     }
     const t = ensure();
-    for (const part of splitItems(l.text, clues)) add(part, t, itemFrom(part, clues));
+    for (const part of splitItems(l.text, clues)) add(part, t, itemFrom(part, clues, lang));
   }
   return finish(themes, opts, "list");
 }

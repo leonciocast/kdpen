@@ -5,8 +5,11 @@
  */
 import { wordIsBlocked } from "@/lib/wordsearch/blocklist";
 import { cwLetters } from "@/lib/crossword/engine";
+import { foldAccents, spanishDisplay, type WordsLang } from "@/lib/wordsLang";
 
-const LETTERS = /^[A-Za-zÑñ]+$/;
+const LETTERS = /^[A-ZÑ]+$/;
+/** The display form of an AI word: uppercase; Spanish keeps á é í ó ú ü ñ, English folds accents (CAFÉ → CAFE, never CAF). */
+const shown = (raw: string, lang: WordsLang) => (lang === "es" ? spanishDisplay(raw) : foldAccents(raw));
 const WS_MIN = 3;
 const WS_MAX = 15;
 const CW_MIN = 2;
@@ -21,35 +24,31 @@ export function borrowedName(text: string): string | null {
   return m ? m[0] : null;
 }
 
-export function tidyWordSearchWord(raw: string): { word: string } | { drop: string } {
-  const word = String(raw ?? "")
-    .trim()
-    .toUpperCase()
-    .replace(/[^A-ZÑ]/g, "");
-  if (word.length < WS_MIN || word.length > WS_MAX) return { drop: "length" };
-  if (!LETTERS.test(word)) return { drop: "letters" };
-  if (wordIsBlocked(word)) return { drop: "blocklist" };
+export function tidyWordSearchWord(raw: string, lang: WordsLang = "en"): { word: string } | { drop: string } {
+  const word = shown(String(raw ?? "").trim(), lang).replace(lang === "es" ? /[^A-ZÑÁÉÍÓÚÜ]/g : /[^A-ZÑ]/g, "");
+  const letters = foldAccents(word);
+  if (letters.length < WS_MIN || letters.length > WS_MAX) return { drop: "length" };
+  if (!LETTERS.test(letters)) return { drop: "letters" };
+  if (wordIsBlocked(word, lang)) return { drop: "blocklist" };
   if (borrowedName(word)) return { drop: "borrowed" };
   return { word };
 }
 
-export function tidyCrosswordAnswer(raw: string): { answer: string; letters: string } | { drop: string } {
-  const answer = String(raw ?? "")
-    .trim()
-    .toUpperCase()
-    .replace(/\s+/g, " ");
+/** `letters` is the grid form (accents off, Ñ kept); `answer` is the display form. */
+export function tidyCrosswordAnswer(raw: string, lang: WordsLang = "en"): { answer: string; letters: string } | { drop: string } {
+  const answer = shown(String(raw ?? "").trim(), lang).replace(/\s+/g, " ");
   const letters = cwLetters(answer);
   if (letters.length < CW_MIN || letters.length > CW_MAX) return { drop: "length" };
-  if (!/^[A-Z0-9Ñ -]+$/.test(answer)) return { drop: "letters" };
-  if (wordIsBlocked(letters)) return { drop: "blocklist" };
+  if (!/^[A-Z0-9ÑÁÉÍÓÚÜ -]+$/.test(answer) || (lang !== "es" && /[ÁÉÍÓÚÜ]/.test(answer))) return { drop: "letters" };
+  if (wordIsBlocked(letters, lang)) return { drop: "blocklist" };
   if (borrowedName(answer)) return { drop: "borrowed" };
   return { answer, letters };
 }
 
 /** Clue must not contain its own answer as a whole word. */
 export function clueContainsAnswer(clue: string, letters: string): boolean {
-  const c = clue.toUpperCase().replace(/[^A-Z0-9Ñ]/g, " ");
-  const a = letters.toUpperCase();
+  const c = foldAccents(clue).replace(/[^A-Z0-9Ñ]/g, " ");
+  const a = foldAccents(letters);
   return new RegExp(`(?:^|\\s)${a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s|$)`).test(c);
 }
 

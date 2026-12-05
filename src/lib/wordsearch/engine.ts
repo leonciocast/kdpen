@@ -7,6 +7,7 @@
 
 import { longestRun } from "../shapes/shapes";
 import { allowedWordDirections, scanGrid } from "./blocklist";
+import { foldAccents, type WordsLang } from "../wordsLang";
 
 export type DirectionKey = "E" | "W" | "S" | "N" | "SE" | "NW" | "NE" | "SW";
 
@@ -69,9 +70,13 @@ export interface Placement {
 export type Cell = [number, number];
 export type LetterGrid = (string | null)[][];
 
-/** Letters that go into the grid: uppercase, spaces and hyphens removed. */
+/**
+ * Letters that go into the grid: uppercase, accents and ü taken off (CORAZÓN → CORAZON), Ñ kept,
+ * spaces and hyphens removed. The word list keeps the original with its accents.
+ */
 export function gridForm(word: string): string {
-  return word.toUpperCase().replace(/[\s-]/g, "");
+  if (/^[\x20-\x7e]*$/.test(word)) return word.toUpperCase().replace(/[\s-]/g, ""); // plain ASCII: the common, fast case
+  return foldAccents(word).replace(/[\s-]/g, "");
 }
 
 export function cellsOf(row: number, col: number, dir: DirectionKey, length: number): Cell[] {
@@ -323,6 +328,8 @@ export interface AutoPlaceOptions {
   branchLimit?: number;
   /** Preference for sharing letters: negative avoids overlaps, positive seeks them. Default 0.15. */
   overlapWeight?: number;
+  /** Words language: Spanish adds the Spanish blocked words to the check. Default English. */
+  lang?: WordsLang;
 }
 
 export interface AutoPlaceResult {
@@ -337,12 +344,13 @@ function candidatesFor(
   placements: Placement[],
   grid: LetterGrid,
   rng: Rng,
-  overlapWeight = 0.15
+  overlapWeight = 0.15,
+  lang: WordsLang = "en"
 ): Placement[] {
   const size = gsize(g);
   const letters = gridForm(word);
   const out: { p: Placement; score: number }[] = [];
-  for (const dir of allowedWordDirections(letters, dirs)) {
+  for (const dir of allowedWordDirections(letters, dirs, lang)) {
     const d = DIRECTIONS[dir];
     for (let r = 0; r < size; r++) {
       const er = r + d.dr * (letters.length - 1);
@@ -426,7 +434,7 @@ export function autoPlace(
   const dfs = (i: number): boolean => {
     if (i === order.length) return true;
     if (outOfBudget()) return false;
-    const cands = candidatesFor(size, order[i], dirs, [...fixed, ...placed], grid, rng, opts.overlapWeight).slice(0, branchLimit);
+    const cands = candidatesFor(size, order[i], dirs, [...fixed, ...placed], grid, rng, opts.overlapWeight, opts.lang).slice(0, branchLimit);
     for (const cand of cands) {
       steps++;
       const written = applyToGrid(grid, cand);
@@ -452,7 +460,7 @@ export function autoPlace(
     const miss: string[] = [];
     const attemptOrder = attempt === 0 ? order : shuffle(order, rng).sort((a, b) => gridForm(b).length - gridForm(a).length);
     for (const w of attemptOrder) {
-      const cand = candidatesFor(size, w, dirs, [...fixed, ...ps], g, rng, opts.overlapWeight)[0];
+      const cand = candidatesFor(size, w, dirs, [...fixed, ...ps], g, rng, opts.overlapWeight, opts.lang)[0];
       if (cand) {
         applyToGrid(g, cand);
         ps.push(cand);
@@ -469,10 +477,26 @@ export function autoPlace(
 export const BASE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 /** A–Z plus any other characters (Ñ, digits) used by the words, so they are not giveaways. */
-export function fillAlphabet(placements: Placement[]): string {
+export function fillAlphabet(placements: Placement[], lang: WordsLang = "en"): string {
   const extra = new Set<string>();
   for (const p of placements) for (const ch of p.letters) if (!BASE_ALPHABET.includes(ch)) extra.add(ch);
+  if (lang === "es") extra.add("Ñ"); // a Spanish grid always has Ñ filler, even when no listed word does
   return BASE_ALPHABET + Array.from(extra).join("");
+}
+
+/** How often Ñ is drawn as filler compared with a normal letter (Spanish): rare, but never absent. */
+export const ES_FILL_N_TILDE_WEIGHT = 1 / 3;
+
+/**
+ * The pool a filler letter is drawn from. English: each letter once (unchanged). Spanish: each A–Z letter three
+ * times and Ñ once, so Ñ shows up lightly and the Ñ in answers doesn't stand out.
+ */
+export function fillPool(placements: Placement[], lang: WordsLang = "en"): string {
+  const alphabet = fillAlphabet(placements, lang);
+  if (lang !== "es") return alphabet;
+  const rest = alphabet.slice(BASE_ALPHABET.length);
+  const heavy = Math.round(1 / ES_FILL_N_TILDE_WEIGHT);
+  return BASE_ALPHABET.repeat(heavy) + rest;
 }
 
 export interface FillResult {
@@ -491,10 +515,10 @@ export const BLOCKED_WARNING = "Two answer words cross into an unsuitable word; 
  * Decoys make puzzles harder: "letters" draws filler mostly from the words'
  * own letters; "fragments" also plants partial words (e.g. "ELEPH").
  */
-export function fillGrid(g: GridArg, placements: Placement[], rng: Rng, maxRounds = 300, decoys: DecoyLevel = "none"): FillResult {
+export function fillGrid(g: GridArg, placements: Placement[], rng: Rng, maxRounds = 300, decoys: DecoyLevel = "none", lang: WordsLang = "en"): FillResult {
   const size = gsize(g);
   const base = buildLetterGrid(g, placements);
-  const alphabet = fillAlphabet(placements);
+  const alphabet = fillPool(placements, lang);
   const grid: LetterGrid = base.map((row) => row.slice());
   const isFiller = base.map((row) => row.map((v) => v === null));
   const wordLetters = placements.map((p) => p.letters).join("");
@@ -524,7 +548,7 @@ export function fillGrid(g: GridArg, placements: Placement[], rng: Rng, maxRound
     const reroll = new Set<string>();
     // A blocked word spelled with filler letters: re-roll one of them. (One made only of
     // crossing answer letters can't be fixed here; generatePuzzle re-places the words.)
-    for (const hit of scanGrid(grid, wordCells)) {
+    for (const hit of scanGrid(grid, wordCells, "break", lang)) {
       const fillers = hit.cells.filter(([r, c]) => isFiller[r][c]);
       if (!fillers.length) continue;
       const [r, c] = fillers[Math.floor(rng() * fillers.length)];
@@ -552,7 +576,7 @@ export function fillGrid(g: GridArg, placements: Placement[], rng: Rng, maxRound
     }
     if (round === maxRounds - 1) warnings.add("Could not remove every accidental extra copy of a word.");
   }
-  if (scanGrid(grid, wordCells).length) warnings.add(BLOCKED_WARNING);
+  if (scanGrid(grid, wordCells, "break", lang).length) warnings.add(BLOCKED_WARNING);
   return { grid: grid as string[][], warnings: Array.from(warnings) };
 }
 
@@ -589,12 +613,12 @@ export function generatePuzzle(
   // Answers that cross into a blocked word (no filler letter to change): re-place them.
   for (let i = 0; i < 8; i++) {
     const all = [...fixed, ...result.placements];
-    if (!scanGrid(buildLetterGrid(size, all), all.map(placementCells), "break").length) break;
+    if (!scanGrid(buildLetterGrid(size, all), all.map(placementCells), "break", opts?.lang).length) break;
     const retry = autoPlace(size, fixed, toPlace, dirs, rng, opts);
     if (retry.placements.length >= result.placements.length) result = retry;
   }
   const placements = [...fixed, ...result.placements];
-  const fill = fillGrid(size, placements, rng, 300, opts?.decoys ?? "none");
+  const fill = fillGrid(size, placements, rng, 300, opts?.decoys ?? "none", opts?.lang ?? "en");
   const warnings = [...containedWordWarnings(words), ...fill.warnings];
   return { size: gsize(size), words, placements, grid: fill.grid, unplaced: result.unplaced, warnings };
 }

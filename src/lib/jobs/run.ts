@@ -39,7 +39,7 @@ type WsSpecIn = { title: string; theme: string; words: string[]; size: number; s
  * cells as the square would and grow until every word fits inside the shape;
  * words are never dropped silently (misfits stay in `unplaced`).
  */
-export function generateOneWordSearch(spec: GeneratedWs | WsSpecIn, settings: { dirs: import("../wordsearch/engine").DirectionKey[]; overlapWeight: number; decoys: import("../wordsearch/engine").DecoyLevel }, seed = randomSeed()): GeneratedWs {
+export function generateOneWordSearch(spec: GeneratedWs | WsSpecIn, settings: { dirs: import("../wordsearch/engine").DirectionKey[]; overlapWeight: number; decoys: import("../wordsearch/engine").DecoyLevel; lang?: import("../wordsLang").WordsLang }, seed = randomSeed()): GeneratedWs {
   const shape = spec.shape && spec.shape !== "square" ? spec.shape : undefined;
   const base = spec.baseSize ?? spec.size;
   const longest = Math.max(1, ...spec.words.map((w) => gridForm(w).length));
@@ -53,7 +53,7 @@ export function generateOneWordSearch(spec: GeneratedWs | WsSpecIn, settings: { 
     // Keep hand-placed words that still fit inside the shape.
     const fixed: Placement[] = [];
     for (const p of fixedIn) if (checkPlacement(g, fixed, p).ok) fixed.push(p);
-    const gen = generatePuzzle(spec.words, g, settings.dirs, mulberry32(seed + attempt), fixed, { timeLimitMs: 350, maxSteps: 6000, overlapWeight: settings.overlapWeight, decoys: settings.decoys });
+    const gen = generatePuzzle(spec.words, g, settings.dirs, mulberry32(seed + attempt), fixed, { timeLimitMs: 350, maxSteps: 6000, overlapWeight: settings.overlapWeight, decoys: settings.decoys, lang: settings.lang });
     const res: GeneratedWs = { title: spec.title, theme: spec.theme, size, words: spec.words, placements: gen.placements, grid: gen.grid, unplaced: gen.unplaced, warnings: gen.warnings, baseSize: base, ...(shape ? { shape } : {}) };
     if (!best || res.unplaced.length < best.unplaced.length) best = res;
     if (!res.unplaced.length || size >= max) break;

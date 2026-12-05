@@ -3,6 +3,8 @@ import { tidyHandlers } from "@/components/ui/tidyText";
 import { tidyLines, tidySpaces } from "@/lib/text";
 import { plural } from "@/lib/plural";
 import React, { useMemo, useRef, useState } from "react";
+import { WordsLanguageToggle, useWordsLanguage } from "@/components/ui/WordsLanguage";
+import { foldAccents } from "@/lib/wordsLang";
 import { DraftTheme, PasteBox, PasteReview, draftsFrom, pasteTotals } from "@/components/ui/SmartPaste";
 import { PASTE_EXAMPLE_CLUES, parsePasted } from "@/lib/paste/parse";
 import { BsClipboardCheck, BsArrowRepeat, BsDownload, BsKeyboard, BsLightningCharge, BsListUl, BsMagic, BsPlusLg, BsPuzzle, BsSearch, BsTrash, BsUpload } from "react-icons/bs";
@@ -108,6 +110,7 @@ function groupsFor(entries: ClueEntry[], per: number) {
 export default function CrossWordGenerator() {
   const { step, goTo, flow: stage } = useStages(STEPS.length);
   const [builtSig, setBuiltSig] = useState("");
+  const { lang } = useWordsLanguage("crossword");
   const [input, setInput] = useState("");
   const [mode, setMode] = useState<"paste" | "type" | "upload" | "ai">("paste");
   const [picked, setPicked] = useState<"paste" | "type" | "upload" | "ai" | null>(null);
@@ -125,7 +128,7 @@ export default function CrossWordGenerator() {
   const idRef = useRef(1);
 
   const add = (cands: { answer: string; clue: string; theme?: string }[], source: string) => {
-    const res = validateEntries(cands, entries);
+    const res = validateEntries(cands, entries, CROSSWORD_MAX_WORDS, lang);
     res.errors.slice(0, 4).forEach((m) => toast.error(m));
     if (res.errors.length > 4) toast.error(`…and ${res.errors.length - 4} more entries couldn't be added.`);
     res.skipped.slice(0, 3).forEach((m) => toast.warning(m));
@@ -212,8 +215,9 @@ export default function CrossWordGenerator() {
   const groups = useMemo(() => groupsFor(entries, perPuzzle), [entries, perPuzzle]);
   const filtered = useMemo(() => {
     const q = query.trim().toUpperCase();
+    const qf = foldAccents(q);
     const list = entries.map((e, i) => ({ ...e, i }));
-    return q ? list.filter((e) => e.answer.includes(q) || e.clue.toUpperCase().includes(q) || (e.theme ?? "").toUpperCase().includes(q)) : list;
+    return q ? list.filter((e) => e.answer.includes(q) || foldAccents(e.answer).includes(qf) || e.clue.toUpperCase().includes(q) || (e.theme ?? "").toUpperCase().includes(q)) : list;
   }, [entries, query]);
 
   const build = async () => {
@@ -387,7 +391,7 @@ export default function CrossWordGenerator() {
             nextLabel: "Find my themes",
             nextTestId: "paste-next",
             onNext: () => {
-              const res = parsePasted(pasted, { clues: true, maxLetters: CROSSWORD_MAX_LETTERS });
+              const res = parsePasted(pasted, { clues: true, maxLetters: CROSSWORD_MAX_LETTERS, lang });
               if (!res.themes.some((t) => t.items.length)) {
                 toast.error("We couldn't find any words with clues. Write each line as WORD - clue.");
                 return false;
@@ -395,7 +399,7 @@ export default function CrossWordGenerator() {
               setDrafts(draftsFrom(res));
               return "review";
             },
-            body: <PasteBox value={pasted} onChange={setPasted} clues example={PASTE_EXAMPLE_CLUES} maxLetters={CROSSWORD_MAX_LETTERS} />,
+            body: <PasteBox value={pasted} onChange={setPasted} clues example={PASTE_EXAMPLE_CLUES} maxLetters={CROSSWORD_MAX_LETTERS} lang={lang} />,
           } as Question,
           {
             key: "review",
@@ -417,6 +421,7 @@ export default function CrossWordGenerator() {
                 longAt={12}
                 longNote={(n, c) => `${c === 1 ? "A long answer is" : "Long answers are"} harder to connect; that crossword will be at least ${n} squares wide.`}
                 maxLetters={CROSSWORD_MAX_LETTERS}
+                lang={lang}
                 puzzleNoun="crossword"
               />
             ),
@@ -673,8 +678,8 @@ export default function CrossWordGenerator() {
       <ToolHeader tool="crossword" />
       <Stepper steps={STEPS} current={step} maxReachable={maxReachable} onSelect={goTo} />
       <div className="pg-card pg-wizard-card">
-        {step === 0 && <QuestionFlow flow={stage(0)} questions={wordsQs} />}
-        {step === 1 && <QuestionFlow flow={stage(1)} questions={buildQs} />}
+        {step === 0 && <QuestionFlow flow={stage(0)} questions={wordsQs.map((q) => (q.key === "ai" || q.key === "ai-check" ? { ...q, toolbar: null } : q))} toolbar={<WordsLanguageToggle tool="crossword" />} />}
+        {step === 1 && <QuestionFlow flow={stage(1)} questions={buildQs} toolbar={<WordsLanguageToggle tool="crossword" />} />}
         {step === 2 && <DesignStep tool="crossword" api={designApi} buildSample={sampleBuilder} listName="clue list" shapeStatus={shapeStatus} busy={!!refit} flow={stage(2)} themes={[...new Set(usable.map((p) => p.theme).filter((x): x is string => !!x))]} previewKey={`${planSignature(rawDesignApi.design.shape)}:${usable.map((p) => p.cw.shape ?? "square").join("|")}`} planList={planList} />}
         {step === 3 && (
           <BookExport

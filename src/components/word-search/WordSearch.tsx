@@ -19,6 +19,7 @@ import { buildWordSearchBook, BookPuzzle } from "@/lib/wordsearch/pdf";
 import { presetFor } from "@/lib/wordsearch/difficulty";
 import { splitIntoPuzzles } from "@/lib/wordsearch/bulk";
 import { generateOneWordSearch } from "@/lib/jobs/run";
+import { useWordsLanguage } from "@/components/ui/WordsLanguage";
 import { JobCancelled, startJob } from "@/lib/jobs/client";
 import type { Progress } from "@/lib/jobs/types";
 import { DEFAULT_EXTRAS } from "@/lib/print/book";
@@ -89,6 +90,7 @@ function ClassicWordSearch() {
   const idRef = useRef(1);
   const [refit, setRefit] = useState<{ progress: Progress | null; cancel: () => void } | null>(null);
 
+  const { lang } = useWordsLanguage("word-search");
   const preset = presetFor(settings.difficulty);
   const dirs = useMemo(() => allowedDirections(settings.dirOpts), [settings.dirOpts]);
   const themeCount = useMemo(() => new Set(entries.map((e) => e.theme).filter(Boolean)).size, [entries]);
@@ -96,10 +98,10 @@ function ClassicWordSearch() {
     () => splitIntoPuzzles(entries, { wordsPerPuzzle: settings.wordsPerPuzzle, size: settings.sizeMode === "auto" ? "auto" : settings.gridSize, density: preset.density, groupByTheme: settings.groupByTheme }),
     [entries, settings.wordsPerPuzzle, settings.sizeMode, settings.gridSize, settings.groupByTheme, preset.density]
   );
-  const currentSig = useMemo(() => `${JSON.stringify(settings)}|${entries.length}|${entries.map((e) => e.word + (e.theme ?? "")).join("\u0001")}`, [settings, entries]);
+  const currentSig = useMemo(() => `${JSON.stringify(settings)}|${lang}|${entries.length}|${entries.map((e) => e.word + (e.theme ?? "")).join("\u0001")}`, [settings, entries, lang]);
   const stale = puzzles.length > 0 && signature !== currentSig;
   const finished = useMemo(() => puzzles.filter((p) => p.grid), [puzzles]);
-  const genSettings = { dirs, overlapWeight: preset.overlapWeight, decoys: preset.decoys };
+  const genSettings = { dirs, overlapWeight: preset.overlapWeight, decoys: preset.decoys, lang };
 
   const updateActive = (fn: (p: PuzzleModel) => PuzzleModel) => setPuzzles((prev) => prev.map((p, i) => (i === active ? fn(p) : p)));
 
@@ -158,11 +160,11 @@ function ClassicWordSearch() {
         if (p.grid) return p;
         const rest = p.words.filter((w) => !p.placements.some((x) => x.word === w));
         const ga = shapedGrid(p.size, p.shape);
-        const res = autoPlace(ga, p.placements, rest, dirs, mulberry32(randomSeed()), { overlapWeight: preset.overlapWeight });
+        const res = autoPlace(ga, p.placements, rest, dirs, mulberry32(randomSeed()), { overlapWeight: preset.overlapWeight, lang });
         const placements = [...p.placements, ...res.placements];
         misses += res.unplaced.length;
         if (!placements.length) return { ...p, unplaced: res.unplaced };
-        const f = fillGrid(ga, placements, mulberry32(randomSeed()), 300, preset.decoys);
+        const f = fillGrid(ga, placements, mulberry32(randomSeed()), 300, preset.decoys, lang);
         return { ...p, placements, grid: f.grid, unplaced: res.unplaced, warnings: [...containedWordWarnings(placements.map((x) => x.word)), ...f.warnings] };
       })
     );
@@ -172,7 +174,7 @@ function ClassicWordSearch() {
   const reshuffle = () => {
     const p = puzzles[active];
     if (!p?.grid) return;
-    const f = fillGrid(shapedGrid(p.size, p.shape), p.placements, mulberry32(randomSeed()), 300, preset.decoys);
+    const f = fillGrid(shapedGrid(p.size, p.shape), p.placements, mulberry32(randomSeed()), 300, preset.decoys, lang);
     updateActive((x) => ({ ...x, grid: f.grid }));
   };
 

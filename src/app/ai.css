@@ -335,6 +335,22 @@ body.ai-guided-on .pg-wizard-card .pg-q-body { margin-top: 0; }
 .ai-g-btn.contained:hover:not(:disabled) { background: #4570ea; }
 /* Modernize Disabled fill; the label is overridden to #4A5870 so it meets AA on that fill (build note §6). */
 .ai-g-btn.contained:disabled { background: rgba(0, 0, 0, 0.12); color: var(--g-muted-title); cursor: not-allowed; }
+/* Words language step (Figma 444:62 / 444:161 / 444:478 / 444:570): solid fills use --bt-primary-solid (#355CE0, white text 5.6:1);
+   #5D87FF stays on rings, borders and icons. Only the four-step flow (word search, crossword) gets them. */
+.ai-guided.has-lang .ai-g-btn.contained { background: var(--bt-primary-solid, #355ce0); }
+.ai-guided.has-lang .ai-g-btn.contained:hover:not(:disabled) { background: #2c4fc6; }
+.ai-guided.has-lang .ai-g-btn.contained:disabled { background: rgba(0, 0, 0, 0.12); }
+.ai-g-langs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ai-g-lang { position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; min-height: 80px; padding: 16px; text-align: left; background: #fff; border: 1px solid var(--g-border-rest); border-radius: 12px; font: inherit; color: var(--g-title); cursor: pointer; }
+.ai-g-lang:hover { border-color: var(--g-primary); }
+.ai-g-lang:focus-visible { outline: 2px solid var(--g-primary-border); outline-offset: 2px; }
+.ai-g-lang.on { background: var(--g-primary-light); border: 1.5px solid var(--g-primary); padding: 15.5px; min-height: 92px; justify-content: flex-end; }
+.ai-g-lang-check { position: absolute; top: 12px; right: 12px; color: var(--g-primary); }
+.ai-g-lang-name { font-size: 15px; line-height: 22px; font-weight: 600; color: var(--g-title); }
+.ai-g-lang-text { font-size: 13px; line-height: 19px; color: var(--g-body); }
+.ai-g-info { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 12px 16px; border-radius: 8px; background: var(--g-primary-light); font-size: 12px; line-height: 17px; color: var(--g-title); }
+.ai-g-info svg { flex: none; margin-top: 1px; color: var(--g-primary); }
+@media (max-width: 575.98px) { .ai-g-langs { grid-template-columns: 1fr; } .ai-g-lang, .ai-g-lang.on { min-height: 0; } }
 @media (max-width: 575.98px) {
   .ai-guided { padding: 24px 0 48px; }
   .ai-g-title { font-size: 24px; line-height: 35px; }

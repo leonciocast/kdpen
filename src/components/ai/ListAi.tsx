@@ -12,6 +12,9 @@ import { saveBookText } from "./bookText";
 import ThemeLists, { DraftItem, DraftList, toDraft } from "./ThemeLists";
 import { single, useAiRun } from "./useAiRun";
 import { plural } from "@/lib/plural";
+import { useWordsLanguage } from "@/components/ui/WordsLanguage";
+import { displayWord, foldAccents, type WordsLang } from "@/lib/wordsLang";
+import { gridForm } from "@/lib/wordsearch/engine";
 
 const LEVELS = [
   { value: "easy", label: "Easy" },
@@ -78,11 +81,14 @@ interface WordsAnswer {
   runId?: string;
 }
 
-/** A word or phrase that fits the grid, upper-cased; "" when it can't be used. */
-export function tidyWsWord(raw: string, maxLetters = 15): string {
-  const w = raw.replace(/\s+/g, " ").trim().toUpperCase();
-  if (!/^[A-ZÑ][A-ZÑ \-]*$/.test(w)) return "";
-  const letters = w.replace(/[\s-]/g, "");
+/**
+ * A word or phrase that fits the grid, upper-cased; "" when it can't be used.
+ * Spanish keeps its accents for the list (CORAZÓN); English folds them (CAFÉ → CAFE). The length is the grid form's.
+ */
+export function tidyWsWord(raw: string, maxLetters = 15, lang: WordsLang = "en"): string {
+  const w = displayWord(raw, lang);
+  if (!w) return "";
+  const letters = gridForm(w);
   return letters.length >= 2 && letters.length <= maxLetters ? w : "";
 }
 
@@ -91,6 +97,8 @@ export function useListAi({ tool, flow, wordsPerPuzzle, maxLetters, keep, level:
   const cw = tool === "crossword";
   const { usage } = useAiUsage();
   const run = useAiRun();
+  const words_ = useWordsLanguage(tool);
+  const lang = words_.lang;
   const [g, setG] = useState<GuidedState>(() => initialGuided("kids"));
   const set = (p: Partial<GuidedState>) => setG((x) => ({ ...x, ...p }));
   const theme = g.theme;
@@ -112,19 +120,20 @@ export function useListAi({ tool, flow, wordsPerPuzzle, maxLetters, keep, level:
   const canRegen = !regenLimit && (usage?.singleRegeneratesLeft ?? 1) > 0;
   const kept = (x: DraftItem) => !!x.word && !x.fresh;
   const words = lists.reduce((n, l) => n + l.items.filter(kept).length, 0);
-  const tidy = (w: string) => tidyWsWord(w, letters);
+  const tidy = (w: string) => tidyWsWord(w, letters, lang);
   const path = cw ? "/api/ai/crossword/words" : "/api/ai/word-search/words";
   const per1 = cw ? 10 : 8;
 
-  const body = (more: object) => (cw ? { theme: theme.trim(), audience, ...extra, wordsPerPuzzle: per, level, ...more } : { theme: theme.trim(), audience, ...extra, wordsPerPuzzle: per, maxLetters: letters, level, ...more });
+  const body = (more: object) => (cw ? { theme: theme.trim(), audience, ...extra, wordsPerPuzzle: per, level, wordsLanguage: lang, ...more } : { theme: theme.trim(), audience, ...extra, wordsPerPuzzle: per, maxLetters: letters, level, wordsLanguage: lang, ...more });
   /** One answer → tidy, de-duplicated items. */
   const itemsOf = (p?: WordsAnswer["puzzles"][number]) => {
     const seen = new Set<string>();
     const out: { word: string; clue?: string }[] = [];
     for (const e of cw ? (p?.entries ?? []) : (p?.words ?? []).map((w) => ({ answer: w, clue: undefined as string | undefined }))) {
       const word = tidy(e.answer);
-      if (!word || seen.has(word) || (cw && !e.clue?.trim())) continue;
-      seen.add(word);
+      const key = foldAccents(word); // CAFÉ and CAFE are one grid word
+      if (!word || seen.has(key) || (cw && !e.clue?.trim())) continue;
+      seen.add(key);
       out.push(cw ? { word, clue: e.clue!.trim() } : { word });
     }
     return out;
@@ -244,6 +253,7 @@ export function useListAi({ tool, flow, wordsPerPuzzle, maxLetters, keep, level:
                   canCreate={themeChosen(g)}
                   onCreate={() => void generate(true)}
                   onBackOut={() => flow.setSub("how")}
+                  wordsLang={{ value: lang, explicit: words_.explicit, set: words_.setLang }}
                   writes={[
                     { key: "words", label: t.wordsLabel, checked: true, locked: true, onChange: () => undefined },
                     { key: "themes", label: "A theme for each puzzle", checked: want.themes, onChange: (v) => setWant((w) => ({ ...w, themes: v })) },

@@ -2,6 +2,7 @@
 import { Rng, mulberry32 } from "../wordsearch/engine";
 import { tidySpaces } from "../text";
 import { LIMITS } from "../limits";
+import { foldAccents, spanishDisplay, validWordRegex, type WordsLang } from "../wordsLang";
 import { Mask, ShapeKey, isSquare, longestRun, maskBox, maskCells, shapeInfo, shapeMask } from "../shapes/shapes";
 
 export interface ClueEntry {
@@ -35,10 +36,11 @@ export interface Crossword {
 
 export const CROSSWORD_MAX_WORDS = LIMITS.maxClues;
 export const CROSSWORD_MAX_LETTERS = 15;
-const VALID = /^[A-Za-z0-9Ññ -]+$/;
 const SEPARATORS = ["\t", " - ", " – ", " — ", ":", "|", "=", ","];
 
-export const cwLetters = (answer: string) => answer.toUpperCase().replace(/[\s-]/g, "");
+/** The letters an answer puts in the grid: uppercase, accents and ü off (CORAZÓN → CORAZON), Ñ kept, no spaces or hyphens. */
+export const cwLetters = (answer: string) =>
+  /^[\x20-\x7e]*$/.test(answer) ? answer.toUpperCase().replace(/[\s-]/g, "") : foldAccents(answer).replace(/[\s-]/g, "");
 
 /** "LION - King of the jungle", "LION: King…", or the legacy "LION-King…". */
 export function parseClueLine(line: string): { answer: string; clue: string } | { error: string } {
@@ -75,13 +77,20 @@ export interface ClueParseResult {
   limitReached: boolean;
 }
 
-export function validateEntries(candidates: { answer: string; clue: string; theme?: string }[], existing: ClueEntry[], max = CROSSWORD_MAX_WORDS): ClueParseResult {
+export function validateEntries(candidates: { answer: string; clue: string; theme?: string }[], existing: ClueEntry[], max = CROSSWORD_MAX_WORDS, lang: WordsLang = "en"): ClueParseResult {
   const res: ClueParseResult = { added: [], errors: [], skipped: [], limitReached: false };
   const seen = new Set(existing.map((e) => cwLetters(e.answer)));
-  for (const { answer, clue, theme } of candidates) {
+  for (const cand of candidates) {
+    const { clue, theme } = cand;
+    // Spanish keeps its accents in the list (the grid form takes them off); English answers are kept as typed.
+    const answer = lang === "es" ? spanishDisplay(tidySpaces(cand.answer)) : cand.answer;
     const letters = cwLetters(answer);
-    if (!VALID.test(answer)) {
-      res.errors.push(`"${answer}" has characters that can't go in a grid. Use letters, numbers, Ñ, spaces or hyphens.`);
+    if (!validWordRegex(lang).test(answer)) {
+      res.errors.push(
+        lang === "es"
+          ? `"${answer}" has characters that can't go in a grid. Use letters (accents and Ñ are fine), numbers, spaces or hyphens.`
+          : `"${answer}" has characters that can't go in a grid. Use letters, numbers, Ñ, spaces or hyphens.`
+      );
       continue;
     }
     if (letters.length < 2) {
