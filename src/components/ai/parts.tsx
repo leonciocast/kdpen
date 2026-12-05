@@ -5,9 +5,9 @@
  * (389:7678, 389:7687, 389:7711, 392:7876) and the Step 1 "Create with AI" choice card.
  * Icons are Tabler (the Figma icon set), via react-icons/tb.
  */
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { TbCheck, TbChevronDown, TbChevronRight, TbCircleCheck, TbInfoCircle, TbLoader2, TbMinus, TbPlus, TbRefresh, TbSparkles, TbWriting, TbX } from "react-icons/tb";
-import { AiUsage, PRICING_URL, shortDay, THEME_CHIPS, useOpportunities } from "./api";
+import { AiUsage, fetchThemeCheck, PRICING_URL, shortDay, THEME_CHIPS, useOpportunities, type ThemeCheckResult, type TrendingChip } from "./api";
 import type { OppTool } from "@/lib/ai/opportunities/themes";
 
 export const SparklesIcon = ({ size = 18 }: { size?: number }) => <TbSparkles className="ai-ico ai-sparkles" size={size} aria-hidden="true" />;
@@ -106,16 +106,7 @@ export function ThemeField({ value, onChange, placeholder, helper, id = "ai-them
                 {trending.map((c) => (
                   <button key={c.theme} type="button" className={`ai-trend-chip${value === c.theme ? " on" : ""}`} onClick={() => onChange(c.theme)} aria-pressed={value === c.theme} data-testid="ai-trending-chip">
                     {c.theme}
-                    {c.tag && (
-                      <span className={`ai-trend-tag ${c.tag === "High demand" ? "demand" : c.tag === "Rising" ? "rising" : "open"}`}>
-                        {c.tag === "Rising" && (
-                          <svg className="ai-trend-icon" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-                            <path d="M1 9l3.5-3.5 2 2L11 3M7.5 3H11v3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-                          </svg>
-                        )}
-                        {c.tag}
-                      </span>
-                    )}
+                    {c.tag && <TrendTag tag={c.tag} />}
                   </button>
                 ))}
               </div>
@@ -141,6 +132,73 @@ export function ThemeField({ value, onChange, placeholder, helper, id = "ai-them
       </div>
       <input id={id} className="form-control ai-input" maxLength={120} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} autoFocus data-testid="ai-theme-input" />
       <p className="ai-helper">{helper}</p>
+      {tool && opp?.check && <ThemeCheck tool={tool} value={value} onChange={onChange} />}
+    </div>
+  );
+}
+
+/** PM/AI/TrendChip tag pill (High demand / Low competition / Rising with its trending-up icon). */
+function TrendTag({ tag }: { tag: NonNullable<TrendingChip["tag"]> }) {
+  return (
+    <span className={`ai-trend-tag ${tag === "High demand" ? "demand" : tag === "Rising" ? "rising" : "open"}`}>
+      {tag === "Rising" && (
+        <svg className="ai-trend-icon" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M1 9l3.5-3.5 2 2L11 3M7.5 3H11v3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      )}
+      {tag}
+    </span>
+  );
+}
+
+const LEVEL = { high: "High", medium: "Medium", low: "Low" } as const;
+
+/**
+ * DRAFT, needs a Booktol Designer frame before shipping (off unless OPPORTUNITIES_CHECK_ENABLED=1).
+ * On-demand check of the theme the member typed, under the helper line, in the existing tag and
+ * chip styles: demand, competition and rising, then up to 3 better themes that fill the field.
+ */
+function ThemeCheck({ tool, value, onChange }: { tool: OppTool; value: string; onChange: (v: string) => void }) {
+  const [res, setRes] = useState<ThemeCheckResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const theme = value.trim();
+  if (theme.length < 3) return null;
+  const shown = res && res.theme === theme ? res : null; // editing the theme hides the old answer
+  const run = async () => {
+    setBusy(true);
+    setRes(await fetchThemeCheck(tool, theme));
+    setBusy(false);
+  };
+  const r = shown?.rating;
+  const other = shown?.matchedTheme && shown.matchedTheme.toLowerCase() !== theme.toLowerCase() ? shown.matchedTheme : null;
+  return (
+    <div className="ai-themecheck" data-testid="ai-theme-check" aria-live="polite">
+      {!shown && (
+        <button type="button" className="ai-themecheck-link" onClick={run} disabled={busy} data-testid="ai-theme-check-run">
+          {busy ? "Checking Amazon…" : <>Check &ldquo;{theme.length > 40 ? `${theme.slice(0, 40)}…` : theme}&rdquo; on Amazon</>}
+        </button>
+      )}
+      {shown?.status === "rated" && r && (
+        <div className="ai-themecheck-row" data-testid="ai-theme-check-rating">
+          <span className="ai-themecheck-title">On Amazon{other ? ` (${other})` : ""}</span>
+          <span className={`ai-trend-tag ${r.demand === "high" ? "demand" : "neutral"}`}>{LEVEL[r.demand]} demand</span>
+          <span className={`ai-trend-tag ${r.competition === "low" ? "open" : "neutral"}`}>{LEVEL[r.competition]} competition</span>
+          {r.rising && <TrendTag tag="Rising" />}
+        </div>
+      )}
+      {shown?.status === "unknown" && <p className="ai-themecheck-note">Not enough Amazon data for this theme yet.</p>}
+      {shown?.status === "unavailable" && <p className="ai-themecheck-note">The Amazon check isn&apos;t available right now.</p>}
+      {shown && shown.alternatives.length > 0 && (
+        <div className="ai-themecheck-row">
+          <span className="ai-themecheck-title">Try instead</span>
+          {shown.alternatives.map((a) => (
+            <button key={a.theme} type="button" className="ai-trend-chip" onClick={() => onChange(a.theme)} data-testid="ai-theme-check-alt">
+              {a.theme}
+              {a.tag && <TrendTag tag={a.tag} />}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

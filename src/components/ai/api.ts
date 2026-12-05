@@ -130,6 +130,8 @@ export interface Opportunities {
   updated: string | null;
   chips: TrendingChip[];
   evergreen: string[];
+  /** The on-demand theme check is switched on (draft). */
+  check?: boolean;
 }
 const EVERGREEN_ONLY: Opportunities = { source: "evergreen", updated: null, chips: [], evergreen: EVERGREEN_THEMES };
 const oppCache = new Map<OppTool, Opportunities>();
@@ -140,8 +142,9 @@ export function readOpportunities(j: unknown): Opportunities {
   if (!o || typeof o !== "object" || !Array.isArray(o.evergreen)) return EVERGREEN_ONLY;
   const chips = o.source === "amazon" && Array.isArray(o.chips) ? o.chips.filter((c) => c && typeof c.theme === "string" && c.theme.length <= 40).slice(0, 8) : [];
   const evergreen = o.evergreen.filter((t): t is string => typeof t === "string" && t.length <= 40);
-  if (!chips.length) return { ...EVERGREEN_ONLY, evergreen: evergreen.length ? evergreen : EVERGREEN_THEMES };
-  return { source: "amazon", updated: typeof o.updated === "string" ? o.updated : null, chips, evergreen };
+  const check = o.check === true;
+  if (!chips.length) return { ...EVERGREEN_ONLY, evergreen: evergreen.length ? evergreen : EVERGREEN_THEMES, check };
+  return { source: "amazon", updated: typeof o.updated === "string" ? o.updated : null, chips, evergreen, check };
 }
 
 export async function fetchOpportunities(tool: OppTool): Promise<Opportunities> {
@@ -172,6 +175,37 @@ export function useOpportunities(tool: OppTool | undefined): Opportunities | nul
     };
   }, [tool]);
   return o;
+}
+
+export interface ThemeCheckResult {
+  status: "rated" | "unknown" | "unavailable";
+  theme: string;
+  matchedTheme: string | null;
+  rating: { demand: "high" | "medium" | "low"; competition: "high" | "medium" | "low"; rising: boolean } | null;
+  books: number | null;
+  alternatives: TrendingChip[];
+}
+
+/** Keeps only well-formed check answers; anything else is "unavailable" (quiet on screen). */
+export function readThemeCheck(j: unknown, theme: string): ThemeCheckResult {
+  const o = j as Partial<ThemeCheckResult> | null;
+  const off: ThemeCheckResult = { status: "unavailable", theme, matchedTheme: null, rating: null, books: null, alternatives: [] };
+  if (!o || typeof o !== "object" || (o.status !== "rated" && o.status !== "unknown")) return off;
+  const lv = (v: unknown) => v === "high" || v === "medium" || v === "low";
+  const r = o.rating;
+  const rating = r && lv(r.demand) && lv(r.competition) ? { demand: r.demand, competition: r.competition, rising: r.rising === true } : null;
+  if (o.status === "rated" && !rating) return off;
+  const alternatives = Array.isArray(o.alternatives) ? o.alternatives.filter((a) => a && typeof a.theme === "string" && a.theme.length <= 40).slice(0, 3) : [];
+  return { status: o.status, theme, matchedTheme: typeof o.matchedTheme === "string" ? o.matchedTheme : null, rating, books: typeof o.books === "number" ? o.books : null, alternatives };
+}
+
+export async function fetchThemeCheck(tool: OppTool, theme: string): Promise<ThemeCheckResult> {
+  try {
+    const r = await fetch(`/api/ai/opportunities/check?${new URLSearchParams({ type: tool, theme })}`);
+    return readThemeCheck(r.ok ? await r.json() : null, theme);
+  } catch {
+    return readThemeCheck(null, theme);
+  }
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

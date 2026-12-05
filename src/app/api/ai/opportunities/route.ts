@@ -1,6 +1,7 @@
 import { requirePaid } from "@/lib/auth/server";
 import { opportunitiesFor, pickChips } from "@/lib/ai/opportunities/feed";
 import { isOppTool } from "@/lib/ai/opportunities/themes";
+import { checkEnabled } from "@/lib/ai/opportunities/check";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,5 +21,5 @@ export async function GET(request: Request) {
   } catch {
     body = pickChips(null, "word-search");
   }
-  return Response.json(body, { headers: { "Cache-Control": "private, max-age=3600" } });
+  return Response.json({ ...body, check: checkEnabled() }, { headers: { "Cache-Control": "private, max-age=3600" } });
 }
