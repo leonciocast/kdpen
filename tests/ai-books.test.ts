@@ -394,6 +394,17 @@ describe("safe defaults", () => {
     const unit = fs.readFileSync(path.join(import.meta.dirname, "../deploy/puzzles/puzzles-web.service"), "utf8");
     expect(unit).toMatch(/^Environment=BEDROCK_DISABLED=1$/m);
   });
+  test("an EC2 instance role counts only when opted in, and never while Bedrock is off", () => {
+    for (const k of ["BEDROCK_MOCK", "AWS_PROFILE", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_BEARER_TOKEN_BEDROCK", "AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "AWS_CONTAINER_CREDENTIALS_FULL_URI"]) delete process.env[k];
+    process.env.HOME = path.join(os.tmpdir(), "kdpen-no-aws-home");
+    process.env.BEDROCK_USE_INSTANCE_ROLE = "1";
+    process.env.BEDROCK_DISABLED = "1";
+    expect(aiConfigured()).toBe(false);
+    process.env.BEDROCK_DISABLED = "0";
+    expect(aiConfigured()).toBe(true);
+    delete process.env.BEDROCK_USE_INSTANCE_ROLE;
+    expect(aiConfigured()).toBe(false);
+  });
   test("the plan check tells trials apart from paid members", async () => {
     const reply = (status: string) => (async () => new Response(JSON.stringify({ active: true, status, plan: "monthly", subject: "s1" }), { status: 200, headers: { "content-type": "application/json" } })) as unknown as typeof fetch;
     expect(await checkPaidAccessDetailed("https://booktol.example/a", "tok", "s1", { fetchImpl: reply("trialing") })).toEqual({ result: "paid", trialing: true });

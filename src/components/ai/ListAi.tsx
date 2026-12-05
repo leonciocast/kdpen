@@ -1,0 +1,294 @@
+"use client";
+/**
+ * Create with AI for word search (Figma 385:4910) and crossword (387:5932):
+ * describe → generating → check your AI lists → the tool's own "Check your list" → the normal steps.
+ */
+import React, { useState } from "react";
+import type { FlowCtl, Question } from "@/components/ui/Flow";
+import { AUDIENCES, AiFail, Audience, aiPost, batches, useAiUsage } from "./api";
+import { AiLayout, CreditsMeter, ErrorState, Generating, NumberStepper, PreviewToolbar, ReviewNote, SelectField, SideNote, ThemeField, UsedUpState } from "./parts";
+import ThemeLists, { DraftItem, DraftList, toDraft } from "./ThemeLists";
+import { single, useAiRun } from "./useAiRun";
+import { plural } from "@/lib/plural";
+
+const LEVELS = [
+  { value: "easy", label: "Easy" },
+  { value: "medium", label: "Medium" },
+  { value: "hard", label: "Hard" },
+] as const;
+export type Level = (typeof LEVELS)[number]["value"];
+
+export type ListTool = "word-search" | "crossword";
+const COPY = {
+  "word-search": {
+    title: "Describe your word search book",
+    lead: "Booktol suggests themes and word lists. Nothing goes into your book until you check it.",
+    levelLabel: "Difficulty",
+    levelHelp: (_l: Level) => "Also sets difficulty in Step 2.",
+    countLabel: "Number of puzzles",
+    countUnit: "puzzles",
+    countHelp: "Booktol suggests one word list per puzzle.",
+    genTitle: "Creating your word lists…",
+    steps: ["Reading your theme", "Choosing words for each puzzle", "Checking the words fit a grid"],
+    checkTitle: "Check your AI word lists",
+    checkLead: "Edit, remove or regenerate any theme or word, one at a time. Only what you keep goes into your book.",
+    toolbar: "Your AI word lists",
+    unit: "word",
+    goes: (n: number) => `${plural(n, "word")} will go to your list`,
+    next: "Your kept words go to Check your list. Then you continue with Puzzle settings as usual.",
+    defaultLevel: "medium" as Level,
+  },
+  crossword: {
+    title: "Describe your crossword book",
+    lead: "Booktol suggests words and a clue for each one. Nothing goes into your book until you check it.",
+    levelLabel: "Clue difficulty",
+    levelHelp: (l: Level) => ({ easy: "Easy clues use simple, everyday words.", medium: "Medium clues mix plain definitions with a little wordplay.", hard: "Hard clues use harder words and some indirect hints." })[l],
+    countLabel: "Number of crosswords",
+    countUnit: "crosswords",
+    countHelp: "Booktol suggests enough words and clues for each crossword.",
+    genTitle: "Writing your words and clues…",
+    steps: ["Reading your theme", "Choosing words for each crossword", "Writing a clue for each word"],
+    checkTitle: "Check your AI words and clues",
+    checkLead: "Edit, remove or regenerate any word or clue, one at a time. Only what you keep goes into your book.",
+    toolbar: "Your AI words and clues",
+    unit: "clue",
+    goes: (n: number) => `${n.toLocaleString()} ${n === 1 ? "word and clue" : "words and clues"} will go to your list`,
+    next: "Your kept words and clues go to Check your list. Then you continue with Build & review as usual.",
+    defaultLevel: "easy" as Level,
+  },
+};
+
+interface Opts {
+  tool: ListTool;
+  flow: FlowCtl;
+  /** Words per puzzle from the puzzle settings. */
+  wordsPerPuzzle: number;
+  /** Longest word that fits (fixed grid size, or 15). */
+  maxLetters: number;
+  /** Kept words (and clues) → the tool's list. Returns how many were added. */
+  keep: (themes: { name: string; items: { word: string; clue?: string }[] }[]) => number;
+  /** Difficulty picked here; the tool can use it for Step 2. */
+  onLevel?: (l: Level) => void;
+}
+
+interface WordsAnswer {
+  puzzles: { title: string; words?: string[]; entries?: { answer: string; clue: string }[] }[];
+  runId?: string;
+}
+
+/** A word or phrase that fits the grid, upper-cased; "" when it can't be used. */
+export function tidyWsWord(raw: string, maxLetters = 15): string {
+  const w = raw.replace(/\s+/g, " ").trim().toUpperCase();
+  if (!/^[A-ZÑ][A-ZÑ \-]*$/.test(w)) return "";
+  const letters = w.replace(/[\s-]/g, "");
+  return letters.length >= 2 && letters.length <= maxLetters ? w : "";
+}
+
+export function useListAi({ tool, flow, wordsPerPuzzle, maxLetters, keep, onLevel }: Opts): { prompt: Question; check: Question } {
+  const t = COPY[tool];
+  const cw = tool === "crossword";
+  const { usage } = useAiUsage();
+  const run = useAiRun();
+  const [theme, setTheme] = useState("");
+  const [audience, setAudience] = useState<Audience>("kids");
+  const [level, setLevel] = useState<Level>(t.defaultLevel);
+  const [count, setCount] = useState(10);
+  const [lists, setLists] = useState<DraftList[]>([]);
+  const [regenLimit, setRegenLimit] = useState(false);
+  const per = cw ? Math.max(10, Math.min(30, wordsPerPuzzle)) : Math.max(8, Math.min(30, wordsPerPuzzle));
+  const letters = Math.max(5, Math.min(15, maxLetters));
+  const canRegen = !regenLimit && (usage?.singleRegeneratesLeft ?? 1) > 0;
+  const kept = (x: DraftItem) => !!x.word && !x.fresh;
+  const words = lists.reduce((n, l) => n + l.items.filter(kept).length, 0);
+  const tidy = (w: string) => tidyWsWord(w, letters);
+  const path = cw ? "/api/ai/crossword/words" : "/api/ai/word-search/words";
+  const per1 = cw ? 10 : 8;
+
+  const body = (extra: object) => (cw ? { theme: theme.trim(), audience, wordsPerPuzzle: per, level, ...extra } : { theme: theme.trim(), audience, wordsPerPuzzle: per, maxLetters: letters, level, ...extra });
+  /** One answer → tidy, de-duplicated items. */
+  const itemsOf = (p?: WordsAnswer["puzzles"][number]) => {
+    const seen = new Set<string>();
+    const out: { word: string; clue?: string }[] = [];
+    for (const e of cw ? (p?.entries ?? []) : (p?.words ?? []).map((w) => ({ answer: w, clue: undefined as string | undefined }))) {
+      const word = tidy(e.answer);
+      if (!word || seen.has(word) || (cw && !e.clue?.trim())) continue;
+      seen.add(word);
+      out.push(cw ? { word, clue: e.clue!.trim() } : { word });
+    }
+    return out;
+  };
+
+  const generate = (fresh: boolean) => {
+    flow.setSub("ai");
+    return run.start(
+      async ({ signal, step, runId, started }) => {
+        step(0);
+        let id = runId;
+        let titles: string[];
+        const plan = await aiPost<{ puzzleTitles: string[] }>("/api/ai/plan", { tool, theme: theme.trim(), audience, puzzleCount: count, runId: id }, signal);
+        id = plan.runId ?? id;
+        started(id);
+        titles = plan.puzzleTitles.slice(0, count);
+        step(1);
+        // Crossword answers come back with their checked clues: show the clue step while it works.
+        const clueStep = cw ? setTimeout(() => step(2), 4000) : undefined;
+        const out: DraftList[] = [];
+        try {
+          for (const b of batches(titles, cw ? 5 : 20)) {
+            const r = await aiPost<WordsAnswer>(path, body({ titles: b, runId: id }), signal);
+            for (const p of r.puzzles) out.push(toDraft(p.title, itemsOf(p)));
+          }
+        } finally {
+          clearTimeout(clueStep);
+        }
+        step(2);
+        titles = [];
+        const ok = out.filter((l) => l.items.length);
+        if (!ok.length) throw new AiFail("error");
+        return ok;
+      },
+      (r) => {
+        setLists(r);
+        setRegenLimit(false);
+        flow.setSub("ai-check");
+      },
+      { fresh },
+    );
+  };
+
+  const patchItem = (lid: number, iid: number, f: (x: DraftItem) => DraftItem) => setLists((prev) => prev.map((l) => (l.id === lid ? { ...l, items: l.items.map((x) => (x.id === iid ? f(x) : x)) } : l)));
+
+  const regenItem = async (l: DraftList, x: DraftItem) => {
+    patchItem(l.id, x.id, (it) => ({ ...it, state: "regenerating" }));
+    let next: { word: string; clue?: string } | undefined;
+    const res = await single(
+      () => aiPost<WordsAnswer>(path, body({ titles: [l.title], wordsPerPuzzle: per1, regenerate: true })),
+      (r) => {
+        const have = new Set(lists.find((y) => y.id === l.id)?.items.map((y) => y.word));
+        next = itemsOf(r.puzzles[0]).find((w) => !have.has(w.word));
+        return !!next;
+      },
+    );
+    if (res === "limit") setRegenLimit(true);
+    patchItem(l.id, x.id, (it) => (res === "ok" && next ? { ...it, word: next.word, clue: next.clue, state: "default" } : res === "limit" ? { ...it, state: "default" } : { ...it, state: "failed" }));
+  };
+
+  const regenList = async (l: DraftList) => {
+    setLists((prev) => prev.map((y) => (y.id === l.id ? { ...y, items: y.items.map((x) => ({ ...x, state: "regenerating" })) } : y)));
+    let fresh: DraftList | null = null;
+    const res = await single(
+      () => aiPost<WordsAnswer>(path, body({ titles: [l.title], regenerate: true })),
+      (r) => {
+        const items = itemsOf(r.puzzles[0]);
+        if (!items.length) return false;
+        fresh = toDraft(l.title, items);
+        return true;
+      },
+    );
+    if (res === "limit") setRegenLimit(true);
+    setLists((prev) => prev.map((y) => (y.id !== l.id ? y : fresh ? { ...fresh, id: y.id, title: y.title } : { ...y, items: y.items.map((x) => ({ ...x, state: "default" })) })));
+  };
+
+  const other = () => {
+    run.setPhase("prompt");
+    flow.setSub("how");
+  };
+  const side = (
+    <>
+      <CreditsMeter usage={usage} />
+      <ReviewNote />
+    </>
+  );
+  const ph = run.phase;
+
+  const prompt: Question =
+    ph === "generating"
+      ? { key: "ai", meta: "Step 1 · Create with AI", title: t.genTitle, wide: true, hideBack: true, hideNext: true, hint: "Your theme and settings are saved", body: <Generating steps={t.steps} current={run.genStep} onCancel={() => {
+              run.cancel(lists.length ? "preview" : "prompt");
+              if (lists.length) flow.setSub("ai-check");
+            }} /> }
+      : ph === "error"
+        ? { key: "ai", meta: "Create with AI", title: "", wide: true, hideFooter: true, body: <ErrorState charged={run.charged} onRetry={() => generate(!run.charged)} onOther={other} otherLabel="Add words another way" /> }
+        : ph === "usedup"
+          ? { key: "ai", meta: "Create with AI", title: "", wide: true, hideFooter: true, body: <UsedUpState usage={usage} onOther={other} otherLabel="Add words another way" text="Nice work! You can keep making your book by pasting, typing or uploading your own words." /> }
+          : {
+              key: "ai",
+              meta: "Step 1 · Create with AI",
+              wide: true,
+              stackFooter: true,
+              title: t.title,
+              lead: t.lead,
+              canNext: theme.trim().length >= 2,
+              blockedHint: "Tell Booktol what your book is about",
+              hint: "You can edit everything next",
+              nextLabel: "Create with AI",
+              nextIcon: <></>,
+              nextTestId: "ai-create",
+              onNext: () => {
+                void generate(true);
+                return false;
+              },
+              body: (
+                <AiLayout side={side}>
+                  <ThemeField value={theme} onChange={setTheme} placeholder="Ocean animals for kids" helper="A theme, a season, a hobby or a place." />
+                  <div className="ai-row2">
+                    <SelectField id="ai-audience" label="Audience or age" value={audience} options={AUDIENCES} onChange={setAudience} />
+                    <SelectField
+                      id="ai-level"
+                      label={t.levelLabel}
+                      value={level}
+                      options={LEVELS}
+                      onChange={(v) => {
+                        setLevel(v);
+                        onLevel?.(v);
+                      }}
+                      helper={t.levelHelp(level)}
+                    />
+                  </div>
+                  <div className="ai-field ai-field-tight">
+                    <label className="ai-label" htmlFor="ai-count">
+                      {t.countLabel}
+                    </label>
+                    <NumberStepper id="ai-count" label={t.countUnit} value={count} min={1} max={200} onChange={setCount} />
+                    <p className="ai-helper ai-helper-dark">{t.countHelp}</p>
+                  </div>
+                </AiLayout>
+              ),
+            };
+
+  const check: Question = {
+    key: "ai-check",
+    meta: "Step 1 · Create with AI",
+    wide: true,
+    stackFooter: true,
+    title: t.checkTitle,
+    lead: t.checkLead,
+    canNext: words > 0,
+    blockedHint: "Keep at least one word",
+    hint: t.goes(words),
+    nextLabel: "Continue",
+    nextIcon: <></>,
+    nextTestId: "ai-continue",
+    onNext: () => {
+      keep(lists.map((l) => ({ name: l.title, items: l.items.filter(kept).map((x) => (cw ? { word: x.word, clue: x.clue ?? "" } : { word: x.word })) })).filter((x) => x.items.length));
+      return "list";
+    },
+    body: (
+      <AiLayout
+        gap="preview"
+        side={
+          <>
+            <CreditsMeter usage={usage} />
+            <ReviewNote className="ai-desktop-only" />
+            <SideNote title="What happens next">{t.next}</SideNote>
+          </>
+        }
+      >
+        <PreviewToolbar title={t.toolbar} count={`${plural(lists.length, "theme")} · ${plural(words, t.unit)}`} regenLimit={!canRegen} canRegenerateAll={(usage?.creditsLeft ?? 1) > 0} onRegenerateAll={() => void generate(true)} />
+        <ReviewNote className="ai-mobile-only" />
+        <ThemeLists lists={lists} setLists={setLists} kind={cw ? "clues" : "words"} canRegenerate={canRegen} onRegenerateItem={regenItem} onRegenerateList={regenList} tidyWord={tidy} />
+      </AiLayout>
+    ),
+  };
+  return { prompt, check };
+}

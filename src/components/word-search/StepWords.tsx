@@ -13,6 +13,9 @@ import { gridForm } from "@/lib/wordsearch/engine";
 import { LIMITS } from "@/lib/limits";
 import { CsvEntry, csvRowsToEntries, entriesToCsv, normalizeEntry, parseWords, tokenize } from "@/lib/wordsearch/words";
 import { SAMPLE_WORDS, WordEntry } from "./model";
+import { AiChoiceCard } from "@/components/ai/parts";
+import { useAiUsage } from "@/components/ai/api";
+import { Level, useListAi } from "@/components/ai/ListAi";
 
 interface Props {
   entries: WordEntry[];
@@ -22,17 +25,19 @@ interface Props {
   wordsPerPuzzle?: number;
   /** Fixed grid size from the settings, or undefined for automatic sizes. */
   fixedGrid?: number;
+  /** Create with AI: the difficulty picked there also sets Step 2's difficulty. */
+  onAiLevel?: (l: Level) => void;
 }
 
-type Mode = "paste" | "type" | "upload";
+type Mode = "paste" | "type" | "upload" | "ai";
 
 const SHOW = 200;
 
-export default function StepWords({ entries, setEntries, flow, wordsPerPuzzle = 20, fixedGrid }: Props) {
+export default function StepWords({ entries, setEntries, flow, wordsPerPuzzle = 20, fixedGrid, onAiLevel }: Props) {
   const [input, setInput] = useState("");
   const [theme, setTheme] = useState("");
   const [query, setQuery] = useState("");
-  const [mode, setMode] = useState<Mode>(flow.sub === "upload" ? "upload" : flow.sub === "type" || flow.sub === "theme" ? "type" : "paste");
+  const [mode, setMode] = useState<Mode>(flow.sub === "upload" ? "upload" : flow.sub === "type" || flow.sub === "theme" ? "type" : flow.sub === "ai" || flow.sub === "ai-check" ? "ai" : "paste");
   const [picked, setPicked] = useState<Mode | null>(null);
   const [pasted, setPasted] = useState("");
   const [drafts, setDrafts] = useState<DraftTheme[]>([]);
@@ -129,6 +134,15 @@ export default function StepWords({ entries, setEntries, flow, wordsPerPuzzle = 
     return q ? list.filter((e) => e.word.includes(q) || (e.theme ?? "").toUpperCase().includes(q)) : list;
   }, [entries, query]);
   const typedCount = useMemo(() => tokenize(input).length, [input]);
+  const { usage } = useAiUsage();
+  const ai = useListAi({
+    tool: "word-search",
+    flow,
+    wordsPerPuzzle,
+    maxLetters: Math.min(15, fixedGrid ?? 15),
+    onLevel: onAiLevel,
+    keep: (themes) => addThemed(themes.map((t, i) => ({ id: -1 - i, name: t.name, items: t.items, duplicates: [], rejected: [] }))),
+  });
 
   const how: Question = {
     key: "how",
@@ -152,6 +166,19 @@ export default function StepWords({ entries, setEntries, flow, wordsPerPuzzle = 
             { value: "upload", title: "Upload a CSV file", text: "A spreadsheet with words and an optional theme column. Up to 20,000 words.", icon: <BsUpload />, testId: "choose-upload", cta: "Upload a file" },
           ]}
         />
+        <div className="ai-choice-wrap">
+          <AiChoiceCard
+            usage={usage}
+            selected={picked === "ai"}
+            text="Describe a theme and Booktol suggests themed word lists. You check and edit every word."
+            cta="Create with AI"
+            onPick={() => {
+              setPicked("ai");
+              setMode("ai");
+              flow.setSub("ai");
+            }}
+          />
+        </div>
         <div className="pg-q-note">
           {entries.length > 0 ? (
             <>
@@ -379,6 +406,6 @@ export default function StepWords({ entries, setEntries, flow, wordsPerPuzzle = 
     ),
   };
 
-  const questions = [how, ...(mode === "paste" ? [paste, review] : mode === "type" ? [type, themeQ] : [upload]), list];
+  const questions = [how, ...(mode === "paste" ? [paste, review] : mode === "type" ? [type, themeQ] : mode === "ai" ? [ai.prompt, ai.check] : [upload]), list];
   return <QuestionFlow questions={questions} flow={flow} />;
 }

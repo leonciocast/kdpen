@@ -108,12 +108,17 @@ export function cleanWordList(words: string[], maxLetters: number): { words: str
   return { words: out, dropped };
 }
 
+const LEVEL_WORDS = { easy: "everyday words most readers know, mostly short.", medium: "a mix of familiar and less common words.", hard: "include some longer and less common words." } as const;
+const LEVEL_CLUES = { easy: "simple, everyday words and direct definitions.", medium: "direct definitions with some light wordplay.", hard: "harder vocabulary and some indirect clues, still fair." } as const;
+const TONES = { warm: "warm and friendly", playful: "playful and fun", calm: "calm and relaxing", classic: "classic and clear" } as const;
+
 export async function wordLists(models: Models, spend: Spend, r: WordListsRequest, signal?: AbortSignal): Promise<WordListsResult> {
   const need = r.wordsPerPuzzle;
   const minOk = Math.max(8, Math.ceil(need * 0.8));
   const prompt = [
     `Theme of the book: ${q(r.theme)}. Audience: ${aud(r.audience)}.`,
     `For each puzzle title below, list ${need + 4} different words that clearly belong to that title.`,
+    ...(r.level ? [`Word difficulty: ${LEVEL_WORDS[r.level]}`] : []),
     `Rules: single words only, letters A–Z only (no spaces, hyphens, digits or accents), 3 to ${r.maxLetters} letters, no word repeated within a puzzle, no brand names.`,
     `Puzzle titles, in order:`,
     ...r.titles.map((t, i) => `${i + 1}. ${t}`),
@@ -194,6 +199,7 @@ export async function crosswordWords(models: Models, spend: Spend, r: CrosswordW
     `Theme of the book: ${q(r.theme)}. Audience: ${aud(r.audience)}.`,
     `For each crossword title below, give ${need + 4} answer words with one clue each.`,
     `Answers: real words or short phrases tied to the title, 3 to 12 letters, letters A–Z only, no repeats.`,
+    ...(r.level ? [`Clue difficulty: ${LEVEL_CLUES[r.level]}`] : []),
     `Clues: short, fair and unambiguous for the audience, max 90 characters; the clue must not contain the answer or a form of it; the clue's meaning must match the answer exactly (same part of speech, singular/plural).`,
     `Crossword titles, in order:`,
     ...r.titles.map((t, i) => `${i + 1}. ${t}`),
@@ -283,7 +289,7 @@ export const sudokuCeiling = (m: Models) => askCeilingUsd(m, "text", 1200, 2500)
 
 export async function sudokuFrontMatter(models: Models, spend: Spend, r: SudokuFrontMatterRequest, signal?: AbortSignal): Promise<SudokuFrontMatter & Notes> {
   const prompt = [
-    `Write the front matter for a sudoku book of ${r.puzzleCount} puzzles (${r.difficulty} difficulty) for ${aud(r.audience)}. Theme or angle: ${q(r.theme)}.`,
+    `Write the front matter for a sudoku book of ${r.puzzleCount} puzzles (${r.difficulty} difficulty) for ${aud(r.audience)}. Theme or angle: ${q(r.theme)}. Tone: ${TONES[r.tone ?? "warm"]}.`,
     `Give: a title (max 80 characters), a subtitle, a warm 2–4 sentence intro page, a clear "How to play" section (fill every row, column and 3×3 box with 1–9 once each; tips for beginners), and a 2–3 sentence store description.`,
     `Do not invent puzzle counts, page counts or features other than those given.`,
   ].join("\n");

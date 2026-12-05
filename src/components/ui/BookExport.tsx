@@ -15,6 +15,7 @@ import { JobCancelled, startJob, RunningJob } from "@/lib/jobs/client";
 import type { Progress } from "@/lib/jobs/types";
 import { BookFormatFields, FrontMatterForm, FrontMatterPreview } from "./FrontMatterPanel";
 import { useFrontMatter } from "./useFrontMatter";
+import { EXTRAS_STORAGE_KEY } from "@/lib/print/frontMatter";
 import { FlowCtl, Question, QuestionFlow } from "./Flow";
 import Callout from "./Callout";
 import InfoTip from "./InfoTip";
@@ -38,7 +39,7 @@ function useSticky<T>(key: string, init: T): [T, (v: T) => void] {
   ];
 }
 const nowMs = () => performance.now();
-const EXTRAS_KEY = "puzzle-generator.extras.v1";
+const EXTRAS_KEY = EXTRAS_STORAGE_KEY;
 
 function loadExtras(tool: string): BookExtras {
   if (typeof window === "undefined") return DEFAULT_EXTRAS;

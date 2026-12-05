@@ -34,6 +34,9 @@ import { DEFAULT_FRONT_MATTER } from "@/lib/print/frontMatter";
 import type { Design } from "@/lib/design/types";
 import type { FontData } from "@/lib/print/fonts";
 import CrosswordGrid, { ClueList } from "./CrosswordGrid";
+import { AiChoiceCard } from "@/components/ai/parts";
+import { useAiUsage } from "@/components/ai/api";
+import { useListAi } from "@/components/ai/ListAi";
 
 const STEPS = [{ label: "Words & clues" }, { label: "Build & review" }, { label: "Design" }, { label: "Export book" }];
 
@@ -106,8 +109,8 @@ export default function CrossWordGenerator() {
   const { step, goTo, flow: stage } = useStages(STEPS.length);
   const [builtSig, setBuiltSig] = useState("");
   const [input, setInput] = useState("");
-  const [mode, setMode] = useState<"paste" | "type" | "upload">("paste");
-  const [picked, setPicked] = useState<"paste" | "type" | "upload" | null>(null);
+  const [mode, setMode] = useState<"paste" | "type" | "upload" | "ai">("paste");
+  const [picked, setPicked] = useState<"paste" | "type" | "upload" | "ai" | null>(null);
   const [pasted, setPasted] = useState("");
   const [drafts, setDrafts] = useState<DraftTheme[]>([]);
   const [entries, setEntries] = useState<ClueEntry[]>([]);
@@ -294,6 +297,15 @@ export default function CrossWordGenerator() {
   const typedCount = tidyLines(input, { keepTabs: true }).split("\n").filter(Boolean).length;
   const buildSig = `${perPuzzle}|${entries.map((e) => `${e.answer}:${e.clue}:${e.theme ?? ""}`).join("\u0001")}`;
 
+  const { usage: aiUsage } = useAiUsage();
+  const ai = useListAi({
+    tool: "crossword",
+    flow: stage(0),
+    wordsPerPuzzle: perPuzzle + 6,
+    maxLetters: Math.min(15, CROSSWORD_MAX_LETTERS),
+    keep: (themes) => addPasted(themes.map((t, i) => ({ id: -1 - i, name: t.name, items: t.items, duplicates: [], rejected: [] }))),
+  });
+
   const wordsQs: Question[] = [
     {
       key: "how",
@@ -317,6 +329,19 @@ export default function CrossWordGenerator() {
               { value: "upload", title: "Upload a file", text: "Already have a list? Import a CSV with words, clues and optional themes.", icon: <BsUpload />, testId: "choose-upload", cta: "Upload a file" },
             ]}
           />
+          <div className="ai-choice-wrap">
+            <AiChoiceCard
+              usage={aiUsage}
+              selected={picked === "ai"}
+              text="Describe a theme and Booktol suggests words with a clue for each. You check and edit every clue."
+              cta="Create with AI"
+              onPick={() => {
+                setPicked("ai");
+                setMode("ai");
+                stage(0).setSub("ai");
+              }}
+            />
+          </div>
           <div className="pg-q-note">
             {entries.length > 0 ? (
               <>
@@ -344,7 +369,9 @@ export default function CrossWordGenerator() {
         </>
       ),
     },
-    ...(mode === "paste"
+    ...(mode === "ai"
+      ? [ai.prompt, ai.check]
+      : mode === "paste"
       ? [
           {
             key: "paste",

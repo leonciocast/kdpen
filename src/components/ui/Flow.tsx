@@ -44,6 +44,16 @@ export interface Question {
   onSkip?: () => FlowJump;
   /** Pressing Enter presses Next (default true). In a textarea it needs Ctrl/Cmd+Enter. */
   enter?: boolean;
+  /** Replaces "Step N · Question x of y" above the title (e.g. "Step 1 · Create with AI"). */
+  meta?: React.ReactNode;
+  /** Not counted in "Question x of y" (an optional side path, like Sudoku's Create with AI). */
+  unnumbered?: boolean;
+  /** Hide the Back button (a running job). */
+  hideBack?: boolean;
+  /** Hide the whole footer (a full-card message with its own actions). */
+  hideFooter?: boolean;
+  /** On phones: hint, then a full-width Next, then Back (Create with AI screens). */
+  stackFooter?: boolean;
 }
 
 export function resolveIndex(questions: Question[], sub?: string) {
@@ -59,6 +69,8 @@ export function QuestionFlow({ questions, flow, stageLabel }: { questions: Quest
   const ref = useRef<HTMLDivElement>(null);
   const can = q.canNext !== false;
   const label = stageLabel ?? (flow.stage ? `Step ${flow.stage}` : undefined);
+  const numbered = questions.filter((x) => !x.unnumbered);
+  const numIdx = Math.max(0, numbered.indexOf(q));
 
   useEffect(() => {
     const card = ref.current?.closest(".pg-wizard-card") ?? ref.current;
@@ -90,27 +102,38 @@ export function QuestionFlow({ questions, flow, stageLabel }: { questions: Quest
     <div ref={ref} onKeyDown={onKeyDown} data-question={q.key}>
       <div className="pg-card-body">
         <div className={`pg-q ${q.wide ? "wide" : ""}`} key={q.key}>
-          {(label || questions.length > 1) && (
+          {q.meta ? (
             <div className="pg-q-meta" data-testid="question-meta">
-              <span>
-                {label ? `${label} · ` : ""}Question {idx + 1} of {questions.length}
-              </span>
-              <span className="pg-q-dots" aria-hidden="true">
-                {questions.map((x, i) => (
-                  <span key={x.key} className={i < idx ? "done" : i === idx ? "current" : ""} />
-                ))}
-              </span>
+              <span>{q.meta}</span>
             </div>
+          ) : (
+            (label || numbered.length > 1) && (
+              <div className="pg-q-meta" data-testid="question-meta">
+                <span>
+                  {label ? `${label} · ` : ""}Question {numIdx + 1} of {numbered.length}
+                </span>
+                <span className="pg-q-dots" aria-hidden="true">
+                  {numbered.map((x, i) => (
+                    <span key={x.key} className={i < numIdx ? "done" : i === numIdx ? "current" : ""} />
+                  ))}
+                </span>
+              </div>
+            )
           )}
-          <h2 className="pg-q-title">
-            {q.title} {q.optional && <span className="pg-optional">optional</span>}
-          </h2>
+          {q.title ? (
+            <h2 className="pg-q-title">
+              {q.title} {q.optional && <span className="pg-optional">optional</span>}
+            </h2>
+          ) : null}
           {q.lead && <p className="pg-q-lead">{q.lead}</p>}
           <div className="pg-q-body">{q.body}</div>
         </div>
       </div>
-      <div className="pg-wizard-footer no-print">
-        {idx > 0 || flow.onBackOut ? (
+      {!q.hideFooter && (
+      <div className={`pg-wizard-footer no-print${q.stackFooter ? " pg-footer-stack" : ""}`}>
+        {q.hideBack ? (
+          <span />
+        ) : idx > 0 || flow.onBackOut ? (
           <button type="button" className="btn btn-light" onClick={back} data-testid="wizard-back">
             <BsArrowLeft /> Back
           </button>
@@ -141,6 +164,7 @@ export function QuestionFlow({ questions, flow, stageLabel }: { questions: Quest
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }

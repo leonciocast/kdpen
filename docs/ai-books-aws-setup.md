@@ -51,6 +51,10 @@ Use an **EC2 instance role**, not an IAM user with keys: nothing to store or rot
 If the instance already has a role, add this as an inline policy on it; otherwise create role `puzzles-web-bedrock`
 (trusted entity: EC2), attach the policy, and attach the role's instance profile to the instance.
 
+With a role there are no keys in the environment, so the app can't tell credentials exist: when the switch-on
+happens (step with Leoncio's yes), the env file also needs `BEDROCK_USE_INSTANCE_ROLE=1` next to `BEDROCK_DISABLED=0`.
+It does nothing while `BEDROCK_DISABLED=1`.
+
 ```json
 {
   "Version": "2012-10-17",

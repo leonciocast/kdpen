@@ -23,6 +23,8 @@ import type { Design } from "@/lib/design/types";
 import { SUDOKU_SHAPES, shapeTargetsFor } from "@/lib/shapes/shapes";
 import type { FontData } from "@/lib/print/fonts";
 import SudokuGrid from "./SudokuGrid";
+import { AiChoiceCard } from "@/components/ai/parts";
+import { useSudokuAi } from "@/components/ai/SudokuAi";
 
 const STEPS = [{ label: "Choose puzzles" }, { label: "Review & solution" }, { label: "Design" }, { label: "Export book" }];
 const DIFF_TEXT: Record<SudokuDifficulty, string> = {
@@ -48,6 +50,7 @@ export default function SudokuGenerator() {
   const [mix, setMix] = useState<SudokuMix>({ easy: 10, medium: 0, hard: 0, expert: 0 });
   // Remember "Choose my own numbers" so going Back shows that choice as picked.
   const [ownMix, setOwnMix] = useState(false);
+  const [aiChosen, setAiChosen] = useState(false);
   const [puzzles, setPuzzles] = useState<SudokuPuzzle[]>([]);
   const [active, setActive] = useState(0);
   const [showSolution, setShowSolution] = useState(false);
@@ -103,6 +106,15 @@ export default function SudokuGenerator() {
       .map((d) => `${m[d]} ${d}`)
       .join(" · ");
 
+  const levelsInMix = SUDOKU_DIFFICULTIES.filter((d) => mix[d] > 0);
+  const ai = useSudokuAi({
+    flow: stage(0),
+    mixLabel: presetOf ? presetOf.label : `Your own numbers (${total})`,
+    puzzleCount: total,
+    difficulty: levelsInMix.length === 1 && levelsInMix[0] !== "expert" ? (levelsInMix[0] as "easy" | "medium" | "hard") : "mixed",
+  });
+  const aiPath = aiChosen || stage(0).sub === "ai" || stage(0).sub === "ai-check";
+
   const chooseQs: Question[] = [
     {
       key: "mix",
@@ -111,6 +123,7 @@ export default function SudokuGenerator() {
       lead: "Pick a ready-made mix, or choose your own numbers. You can adjust them on the next screen.",
       hideNext: true,
       body: (
+        <>
         <ChoiceCards
           label="Puzzle mix"
           cols={3}
@@ -119,6 +132,7 @@ export default function SudokuGenerator() {
             const q = QUICK.find((x) => x.label === v);
             setOwnMix(!q);
             if (q) setMix(q.mix);
+            setAiChosen(false);
             stage(0).setSub("counts");
           }}
           options={[
@@ -126,8 +140,23 @@ export default function SudokuGenerator() {
             { value: "custom", title: "Choose my own numbers", text: "Set exactly how many easy, medium, hard and expert puzzles you want.", icon: <BsSliders />, testId: "quick-custom" },
           ]}
         />
+        <div className="ai-choice-wrap">
+          <AiChoiceCard
+            usage={ai.usage}
+            divider
+            selected={aiChosen}
+            text="Booktol writes a book title, a theme line and a short intro. Your puzzles still come from the mix you pick."
+            cta="Add a title and intro"
+            onPick={() => {
+              setAiChosen(true);
+              stage(0).setSub("ai");
+            }}
+          />
+        </div>
+        </>
       ),
     },
+    ...(aiPath ? [ai.prompt, ai.check] : []),
     {
       key: "counts",
       wide: true,

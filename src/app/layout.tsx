@@ -3,6 +3,7 @@ import { Plus_Jakarta_Sans } from "next/font/google";
 import "bootstrap/dist/css/bootstrap.min.css";
 import "./globals.css";
 import "./booktol.css";
+import "./ai.css";
 import SiteHeader from "@/components/site/SiteHeader";
 import Breadcrumb from "@/components/site/Breadcrumb";
 import SiteFooter from "@/components/site/SiteFooter";

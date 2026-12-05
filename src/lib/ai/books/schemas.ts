@@ -8,6 +8,8 @@ import { LIMITS } from "@/lib/limits";
 const theme = z.string().trim().min(2).max(120);
 const audience = z.enum(["kids", "teens", "adults", "seniors"]).default("adults");
 const title = z.string().trim().min(2).max(60);
+/** How hard the words (word search) or clues (crossword) should be. */
+const level = z.enum(["easy", "medium", "hard"]).optional();
 
 /**
  * Credits: every Create-with-AI call belongs to a run. Leave `runId` out to start a new run (generate or
@@ -51,6 +53,7 @@ export const WordListsRequest = z.object({
   titles: z.array(title).min(1).max(WORDS_PER_CALL),
   wordsPerPuzzle: z.number().int().min(8).max(Math.min(30, LIMITS.maxWordsPerPuzzle)).default(16),
   maxLetters: z.number().int().min(5).max(15).default(12),
+  level,
 });
 export type WordListsRequest = z.infer<typeof WordListsRequest>;
 
@@ -68,6 +71,7 @@ export const CrosswordWordsRequest = z.object({
   titles: z.array(title).min(1).max(CROSSWORDS_PER_CALL),
   /** Candidate answers per puzzle (the layout engine may leave a few out). */
   wordsPerPuzzle: z.number().int().min(10).max(LIMITS.maxCluesPerCrossword).default(20),
+  level,
 });
 export type CrosswordWordsRequest = z.infer<typeof CrosswordWordsRequest>;
 
@@ -97,6 +101,7 @@ export const SudokuFrontMatterRequest = z.object({
   audience,
   puzzleCount: z.number().int().min(1).max(LIMITS.maxSudokus).default(100),
   difficulty: z.enum(["easy", "medium", "hard", "mixed"]).default("mixed"),
+  tone: z.enum(["warm", "playful", "calm", "classic"]).default("warm"),
 });
 export type SudokuFrontMatterRequest = z.infer<typeof SudokuFrontMatterRequest>;
 

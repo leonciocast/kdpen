@@ -88,9 +88,33 @@ if the app ever runs more than one process.
 `AI_MEMBER_DAILY_USD` (1.5), `AI_MEMBER_DAILY_REQUESTS` (150), `AI_MEMBER_DAILY_IMAGES` (40),
 `AI_TRIAL_MONTHLY_IMAGES` (10), `AI_MEMBER_CONCURRENT` (2), `AI_RUN_STEPS` (40), `AI_RUN_HOURS` (24),
 `AI_IMAGES_ENABLED` (off), `AI_IMAGE_REGION` (us-west-2), price overrides `AI_TEXT_PRICE_IN/OUT`,
-`AI_CHECK_PRICE_IN/OUT`, `AI_IMAGE_PRICE_*`.
+`AI_CHECK_PRICE_IN/OUT`, `AI_IMAGE_PRICE_*`, `BEDROCK_USE_INSTANCE_ROLE` (1 on EC2 with a role; see the AWS setup doc).
+
+## The Create with AI screens (src/components/ai/)
+
+Built from Booktol Designer's Figma frames (file LHUbPjgNVPe7tL3VkNUERx). Styles: `src/app/ai.css`.
+
+- **Entry.** Word search and crossword: a "Create with AI" card in step 1, question 1. Sudoku: an optional card
+  under the mix choices; its two AI questions are unnumbered ("Optional · Create with AI") so the next question
+  is still "Question 2 of 2". **When AI is off (`BEDROCK_DISABLED=1`, or `/api/ai/usage` fails) the card is
+  hidden**: no "coming soon" card, nothing to click that can't work.
+- **Prompt.** Theme with chips (Ocean animals, Farm animals, Space, Dinosaurs, Sports, Food, Travel, Holidays),
+  audience, difficulty (`level`; word search also sets step 2's difficulty) or sudoku tone (`tone`: warm,
+  playful, calm, classic), puzzle count. The credits meter says credits refresh on the 1st of each month.
+- **Generating → Check your lists.** Word search: plan, then 20 titles per words call; crossword: 5 per call;
+  all with the run's `runId`, so one credit per book. Single word / clue / theme regenerates are free (50 a
+  month); Regenerate all starts a new run (1 credit). Continue sends the kept words to the normal "Check your
+  list" step (word search, crossword) or saves title, subtitle and intro for Export and goes to "how many
+  puzzles" (sudoku, `bookText.ts`).
+- **Failures.** Only calm copy, never server text: "That didn't work this time" with "This didn't use a
+  credit." (or "Trying again won't use another credit." once the run is charged; retry reuses the `runId`).
+  Credits used up: the used-up screen with a quiet "See plans" link to booktol.com pricing. A failed single
+  regenerate keeps the old word with "Try again".
+- **Screenshots.** `node scripts/ai-ui-shots.mjs` (mocked `/api/ai/*`, test sign-in via
+  `scripts/mock-booktol.mjs`) shoots every state at 1440 and 390 wide and fails on console errors or raw server
+  text.
 
 ## Testing without AWS
 
 `BEDROCK_MOCK=1` answers every tool from templates (local only; the deploy refuses it). Unit tests with a
-mocked Bedrock: `tests/ai-books.test.ts`.
+mocked Bedrock: `tests/ai-books.test.ts`; the screens' logic: `tests/ai-ui.test.ts`.

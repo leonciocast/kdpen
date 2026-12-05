@@ -20,6 +20,8 @@ export function aiConfigured(): boolean {
   if ((process.env.BEDROCK_DISABLED ?? "1").trim() !== "0") return false;
   const e = process.env;
   if (e.AWS_ACCESS_KEY_ID && e.AWS_SECRET_ACCESS_KEY) return true;
+  // On EC2 the SDK finds the instance role by itself, but nothing in the environment says so: opt in.
+  if ((e.BEDROCK_USE_INSTANCE_ROLE ?? "").trim() === "1") return true;
   if (e.AWS_BEARER_TOKEN_BEDROCK || e.AWS_PROFILE || e.AWS_WEB_IDENTITY_TOKEN_FILE || e.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI || e.AWS_CONTAINER_CREDENTIALS_FULL_URI) return true;
   try {
     return fs.existsSync(path.join(os.homedir(), ".aws", "credentials"));
