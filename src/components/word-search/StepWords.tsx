@@ -161,9 +161,9 @@ export default function StepWords({ entries, setEntries, flow, wordsPerPuzzle = 
           }}
           cols={3}
           options={[
-            { value: "paste", title: "Paste a list. I'll find the themes", text: "Paste words in any format, with theme names above them. Each theme becomes its own titled puzzles.", icon: <BsClipboardCheck />, testId: "choose-paste", badge: "Recommended", cta: "Paste my list" },
-            { value: "type", title: "One theme for everything", text: "Type or paste words, one per line, and give them all one theme name (or none).", icon: <BsKeyboard />, testId: "choose-type", cta: "Type my words" },
-            { value: "upload", title: "Upload a CSV file", text: "A spreadsheet with words and an optional theme column. Up to 20,000 words.", icon: <BsUpload />, testId: "choose-upload", cta: "Upload a file" },
+            { value: "paste", title: "Paste a list. I'll find the themes", text: "Paste words in any format, with theme names above them. Each theme becomes its own titled puzzles.", icon: <BsClipboardCheck />, tone: "primary" as const, testId: "choose-paste", badge: "Recommended", cta: "Paste my list" },
+            { value: "type", title: "One theme for everything", text: "Type or paste words, one per line, and give them all one theme name (or none).", icon: <BsKeyboard />, tone: "secondary" as const, testId: "choose-type", cta: "Type my words" },
+            { value: "upload", title: "Upload a CSV file", text: "A spreadsheet with words and an optional theme column. Up to 20,000 words.", icon: <BsUpload />, tone: "warning" as const, testId: "choose-upload", cta: "Upload a file" },
           ]}
         />
         <div className="ai-choice-wrap">

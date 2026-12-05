@@ -286,3 +286,49 @@ main > .container.pb-4, .bt-page { padding-top: 32px; padding-bottom: 80px !impo
 .pg-switch-row .form-check-label { font-size: 13px; color: #5a6a85; }
 .pg-field-label { display: block; font-size: 13px; font-weight: 600; color: #2a3547; margin-bottom: 6px; }
 .pg-field-optional { font-weight: 400; color: #7c8fac; }
+
+/* ==========================================================================
+   Card contrast pass (Figma "Card contrast pass", BD-13). Each choice card gets its own accent
+   (tile, link, badge, hover/selected border) on the white page. The card edge and the shadow come
+   only from the --cc-* tokens below, so swapping the look of every card is a change to :root.
+   Hover adds an accent border and a deeper shadow; selected adds a 2px accent border and fill.
+   All text pairs pass WCAG AA (see the token table in the design file).
+   ========================================================================== */
+:root {
+  --cc-card-bg: #fff;
+  --cc-border: #d3dbe8;
+  --cc-shadow: 0 2px 8px rgba(42, 53, 71, 0.08);
+  --cc-shadow-hover: 0 6px 18px rgba(42, 53, 71, 0.14);
+}
+.pg-choice-card {
+  --a-tile: #d9e4ff; --a-ink: #2f55d4; --a-border: #4a74f0; --a-sel: #ecf2ff; --a-badge: #3f6beb; --a-badge-ink: #fff;
+}
+.pg-choice-card[data-tone="secondary"] { --a-tile: #cfedff; --a-ink: #0b6a99; --a-border: #0f86c0; --a-sel: #e8f7ff; --a-badge: #49beff; --a-badge-ink: #2a3547; }
+.pg-choice-card[data-tone="warning"] { --a-tile: #ffe7b8; --a-ink: #8a5200; --a-border: #c77700; --a-sel: #fef5e5; --a-badge: #ffae1f; --a-badge-ink: #2a3547; }
+.pg-choice-card[data-tone="success"] { --a-tile: #bff5e8; --a-ink: #0b6b58; --a-border: #0a9c80; --a-sel: #e6fffa; --a-badge: #13deb9; --a-badge-ink: #2a3547; }
+.pg-choice-card[data-tone="error"] { --a-tile: #ffd9cf; --a-ink: #a8381b; --a-border: #d9573a; --a-sel: #fdede8; --a-badge: #fa896b; --a-badge-ink: #2a3547; }
+.pg-choice-card[data-tone="slate"] { --a-tile: #dde4ef; --a-ink: #3b4a66; --a-border: #5a6a85; --a-sel: #eaeff6; --a-badge: #4a5870; --a-badge-ink: #fff; }
+.pg-choice-card[data-tone="muted"] { --a-tile: #e6ebf2; --a-ink: #4a5870; --a-border: #d3dbe8; --a-sel: #f8fafc; --a-badge: #e3e8f0; --a-badge-ink: #4a5870; }
+
+.pg-choice-card { background: var(--cc-card-bg); border: 1px solid var(--cc-border); box-shadow: var(--cc-shadow); transition: box-shadow .15s, border-color .15s, background-color .15s; }
+.pg-choice-card:hover:not(:disabled):not([aria-disabled="true"]) { border-color: var(--a-border); box-shadow: 0 0 0 .5px var(--a-border), var(--cc-shadow-hover); background: var(--cc-card-bg); }
+.pg-choice-card.featured, .pg-choice-card.selected { background: var(--cc-card-bg); border: 1px solid var(--cc-border); padding: 20px; box-shadow: var(--cc-shadow); }
+.pg-choice-card.selected, .pg-choice-card.selected:hover:not(:disabled) { background: var(--a-sel); border: 2px solid var(--a-border); padding: 19px; box-shadow: var(--cc-shadow); }
+.pg-choice-card:focus-visible { outline: 3px solid var(--a-border); outline-offset: 2px; }
+.pg-choice-card .pg-icon-badge, .pg-choice-card:not(.featured):not(.selected) .pg-icon-badge { background: var(--a-tile); color: var(--a-ink); }
+.pg-choice-card.selected .pg-icon-badge { background: var(--a-tile); color: var(--a-ink); }
+.pg-choice-card .pg-choice-title { color: var(--bt-text); }
+.pg-choice-card .pg-choice-text { color: var(--bt-grey-500); }
+.pg-choice-card .pg-cta { color: var(--a-ink); }
+.pg-choice-flags { display: inline-flex; align-items: center; gap: 8px; }
+.pg-choice-card .pg-rec-badge, .pg-choice-card .ai-new-badge { background: var(--a-badge); color: var(--a-badge-ink); border: 0; font-size: 12px; font-weight: 600; line-height: 1.4; padding: 2px 10px; }
+.pg-choice-card .pg-choice-check, .pg-choice-card .ai-selected-mark { color: var(--a-ink); font-size: 18px; display: inline-flex; }
+.pg-choice-card.selected .ai-new-badge { background: var(--a-badge); }
+
+/* Coming soon / used up: muted body, no shadow, no link. */
+.pg-choice-card[data-tone="muted"], .pg-choice-card[data-tone="muted"]:hover { background: #f8fafc; border: 1px solid var(--cc-border); box-shadow: none; cursor: default; }
+.pg-choice-card[data-tone="muted"] .pg-icon-badge { background: #e6ebf2 !important; color: #4a5870 !important; }
+.pg-choice-card[data-tone="muted"] .pg-choice-title { color: #4a5870; }
+.pg-choice-card[data-tone="muted"] .ai-choice-status { color: #4a5870; background: #e3e8f0; border-radius: 4px; padding: 2px 8px; }
+.pg-choice-card[data-tone="muted"] .ai-sparkles { color: #4a5870; }
+.pg-choice-card .ai-sparkles { color: var(--a-ink); }

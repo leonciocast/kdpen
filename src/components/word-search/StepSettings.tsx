@@ -86,6 +86,7 @@ export default function StepSettings({ settings, setSettings, specs, wordCount, 
     </Panel>
   );
 
+  const DIFF_TONE = { easy: "success", medium: "secondary", hard: "warning", expert: "error" } as const;
   const ICONS: Record<string, React.ReactNode> = { easy: <BsEmojiSmile />, medium: <BsSpeedometer2 />, hard: <BsLightningCharge />, expert: <BsFire /> };
 
   const difficulty: Question = {
@@ -103,7 +104,7 @@ export default function StepSettings({ settings, setSettings, specs, wordCount, 
           set({ difficulty: d, dirOpts: dirOptsFor(d) });
           flow.setSub("size");
         }}
-        options={WS_DIFFICULTIES.map((d) => ({ value: d.id, title: d.label, text: d.description, icon: ICONS[d.id], testId: `difficulty-${d.id}`, badge: d.id === "medium" ? "Popular" : undefined, cta: "Choose" }))}
+        options={WS_DIFFICULTIES.map((d) => ({ value: d.id, title: d.label, text: d.description, icon: ICONS[d.id], tone: DIFF_TONE[d.id], testId: `difficulty-${d.id}`, badge: d.id === "medium" ? "Popular" : undefined, cta: "Choose" }))}
       />
     ),
   };
