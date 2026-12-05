@@ -169,8 +169,11 @@ function StepTheme({ tool, g, set }: { tool: OppTool; g: GuidedState; set: (p: P
   const rows: TrendingChip[] = opp?.source === "amazon" ? opp.chips.filter((c) => c.tag).slice(0, TRENDING_ROWS) : [];
   const fallback = !!opp && rows.length === 0;
   const updated = opp?.source === "amazon" ? shortDay(opp.updated) : null;
-  const [open, setOpen] = useState(false);
-  const shown = open || fallback;
+  // Default: open in the evergreen fallback so a theme is still in reach, closed when Amazon chips are showing.
+  // A toggle is remembered only for the current mode, so the panel is not stuck open after chips arrive.
+  const moreMode = fallback ? "fallback" : "chips";
+  const [more, setMore] = useState<{ mode: "fallback" | "chips"; open: boolean }>({ mode: "chips", open: false });
+  const shown = more.mode === moreMode ? more.open : fallback;
   const own = g.from === "own" ? g.theme : "";
   const pick = (theme: string, from: ThemeFrom) => set({ theme, from });
   return (
@@ -228,7 +231,7 @@ function StepTheme({ tool, g, set }: { tool: OppTool; g: GuidedState; set: (p: P
         <div className="ai-g-more-head">
           <p className="ai-g-label">More ideas</p>
           <span className="ai-g-spacer" />
-          <button type="button" className="ai-g-link ai-g-disclosure" aria-expanded={shown} onClick={() => setOpen(!shown)} data-testid="ai-more-toggle">
+          <button type="button" className="ai-g-link ai-g-disclosure" aria-expanded={shown} onClick={() => setMore({ mode: moreMode, open: !shown })} data-testid="ai-more-toggle">
             {shown ? "Show fewer ideas" : "Show more ideas"}
             {shown ? <TbChevronUp size={16} aria-hidden="true" /> : <TbChevronDown size={16} aria-hidden="true" />}
           </button>

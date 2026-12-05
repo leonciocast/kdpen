@@ -23,6 +23,11 @@ describe("trending reasons (guided rows)", () => {
     expect(reasonFor("Rising", {})).toBe("Climbing the daily lists");
     expect(reasonFor("Low competition", { topSearchTermRank: 40 })).toBe("Steady searches, few books");
   });
+  it("says 'Searched a lot right now' only when search volume was measured, not from autocomplete alone", () => {
+    expect(reasonFor("High demand", { suggestions: 9 })).toBe("Many books selling well");
+    expect(reasonFor("High demand", { monthlySearches: 1200 })).toBe("Searched a lot right now");
+    expect(reasonFor("High demand", { topSearchTermRank: 80 })).toBe("Searched a lot right now");
+  });
   it("comes through the feed and the browser reader; bad evidence is ignored", () => {
     const feed = { version: 1, asOf: "2026-12-05", types: { "word-search": [{ theme: "Christmas", tag: "High demand", score: 3, rising: false, evidence: ev }, { theme: "Birds", tag: "Rising", score: 2, evidence: "junk" }], crossword: [], sudoku: [] } };
     const a = pickChips(parseFeed(feed), "word-search", NOW);
