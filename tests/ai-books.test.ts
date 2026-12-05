@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { AiError, bedrockLlm, type Llm } from "../src/lib/ai/bedrock";
 import { aiRoute } from "../src/lib/ai/books/http";
 import { bedrockImages, imagePrompt, imagesEnabled, stubImages, type InvokeSender } from "../src/lib/ai/books/images";
@@ -382,14 +382,36 @@ describe("images (Stability, behind a flag)", () => {
 });
 
 describe("safe defaults", () => {
-  const saved = { ...process.env };
+  // Every name aiConfigured() reads (src/lib/ai/server.ts). Do not assign `process.env = { ... }`:
+  // that replaces Node's env object, so later process.env.HOME changes never reach os.homedir(),
+  // and a leftover ~/.aws/credentials file (or a shell AWS_* var the previous afterEach detached)
+  // makes the function return true.
+  const CONFIG_VARS = [
+    "BEDROCK_MOCK",
+    "BEDROCK_DISABLED",
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "BEDROCK_USE_INSTANCE_ROLE",
+    "AWS_BEARER_TOKEN_BEDROCK",
+    "AWS_PROFILE",
+    "AWS_WEB_IDENTITY_TOKEN_FILE",
+    "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+    "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+  ] as const;
   afterEach(() => {
-    process.env = { ...saved };
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
+  /** Clear those names and point os.homedir() at an empty temp home (no ~/.aws/credentials). */
+  function isolateAiConfig() {
+    for (const k of CONFIG_VARS) vi.stubEnv(k, "");
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "kdpen-ai-config-"));
+    vi.spyOn(os, "homedir").mockReturnValue(home);
+    return home;
+  }
   test("Bedrock stays off unless BEDROCK_DISABLED=0 is set on purpose", () => {
-    delete process.env.BEDROCK_DISABLED;
-    delete process.env.BEDROCK_MOCK;
-    process.env.AWS_PROFILE = "x";
+    isolateAiConfig();
+    vi.stubEnv("AWS_PROFILE", "x");
     expect(aiConfigured()).toBe(false);
     const unit = fs.readFileSync(path.join(import.meta.dirname, "../deploy/puzzles/puzzles-web.service"), "utf8");
     // Switched on for launch with the instance role; pictures stay off; the ledger lives outside releases.
@@ -402,15 +424,29 @@ describe("safe defaults", () => {
     expect(unit).not.toMatch(/^Environment=(AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|AWS_PROFILE|BEDROCK_MOCK|BOOKTOL_ALLOW_\w*|BOOKTOL_RELEASE_APPROVED)=/m);
   });
   test("an EC2 instance role counts only when opted in, and never while Bedrock is off", () => {
-    for (const k of ["BEDROCK_MOCK", "AWS_PROFILE", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_BEARER_TOKEN_BEDROCK", "AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "AWS_CONTAINER_CREDENTIALS_FULL_URI"]) delete process.env[k];
-    process.env.HOME = path.join(os.tmpdir(), "kdpen-no-aws-home");
-    process.env.BEDROCK_USE_INSTANCE_ROLE = "1";
-    process.env.BEDROCK_DISABLED = "1";
+    const home = isolateAiConfig();
+    vi.stubEnv("BEDROCK_USE_INSTANCE_ROLE", "1");
+    vi.stubEnv("BEDROCK_DISABLED", "1");
     expect(aiConfigured()).toBe(false);
-    process.env.BEDROCK_DISABLED = "0";
+    vi.stubEnv("BEDROCK_DISABLED", "0");
     expect(aiConfigured()).toBe(true);
-    delete process.env.BEDROCK_USE_INSTANCE_ROLE;
+    vi.stubEnv("BEDROCK_USE_INSTANCE_ROLE", "");
     expect(aiConfigured()).toBe(false);
+    // Each other source aiConfigured() consults, considered one at a time on the isolated env.
+    vi.stubEnv("AWS_PROFILE", "ergo-pilot");
+    expect(aiConfigured()).toBe(true);
+    vi.stubEnv("AWS_PROFILE", "");
+    vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", "leak");
+    expect(aiConfigured()).toBe(true);
+    vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", "");
+    vi.stubEnv("AWS_ACCESS_KEY_ID", "leak");
+    vi.stubEnv("AWS_SECRET_ACCESS_KEY", "leak");
+    expect(aiConfigured()).toBe(true);
+    vi.stubEnv("AWS_ACCESS_KEY_ID", "");
+    vi.stubEnv("AWS_SECRET_ACCESS_KEY", "");
+    fs.mkdirSync(path.join(home, ".aws"));
+    fs.writeFileSync(path.join(home, ".aws", "credentials"), "# test fixture, not a secret\n");
+    expect(aiConfigured()).toBe(true);
   });
   test("an AWS refusal pauses Create with AI: calm 503, no credit, card hidden, no more AWS calls", async () => {
     clearAiBlock();
@@ -432,7 +468,7 @@ describe("safe defaults", () => {
     const second = await route(post());
     expect((await second.json()).code).toBe("not-configured");
     expect(calls).toBe(1);
-    process.env.BEDROCK_MOCK = "1";
+    vi.stubEnv("BEDROCK_MOCK", "1");
     expect(aiAvailable()).toBe(false); // /api/ai/usage reports enabled: false, so the card hides
     clearAiBlock();
     expect(aiAvailable()).toBe(true);
