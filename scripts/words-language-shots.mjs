@@ -149,6 +149,22 @@ for (const w of [1440, 390]) {
     await shot(page, `manual-crossword-english-${w}`);
     await page.click('[data-testid="words-lang-es"]');
     await shot(page, `manual-crossword-spanish-${w}`);
+    // Create with AI for crosswords: step 1 is the same words language (already Spanish via the toggle), answers come back Spanish, clues English.
+    await page.click('[data-testid="choose-ai"]');
+    await page.waitForSelector('[data-testid="ai-guided"]');
+    if ((await checked(page, "ai-words-es")) !== "true") fail(`${w}: crossword guided step is not in sync with the toggle`);
+    await page.click('[data-testid="ai-g-continue"]');
+    await page.waitForSelector('[data-testid="ai-trending-row"], [data-testid="ai-trending-fallback"]');
+    await page.click('[data-testid="ai-theme-input"]');
+    await page.fill('[data-testid="ai-theme-input"]', "Autumn garden");
+    await page.click('[data-testid="ai-g-continue"]');
+    await page.click('[data-testid="ai-g-continue"]');
+    await page.click('[data-testid="ai-create"]');
+    await page.waitForSelector('[data-testid="ai-continue"]', { timeout: 60000 });
+    const cwBody = await page.textContent("body");
+    if (!/CORAZÓN|NIÑO|CAFÉ/.test(cwBody)) fail(`${w}: crossword AI answers are not Spanish with accents`);
+    if (!/Spanish word with \d+ letters/.test(cwBody)) fail(`${w}: crossword clues should stay English`);
+    await shot(page, `ai-check-crossword-spanish-${w}`);
     await ctx.close();
   }
 }
