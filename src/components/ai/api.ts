@@ -122,7 +122,7 @@ import type { OppTool } from "@/lib/ai/opportunities/themes";
 
 export interface TrendingChip {
   theme: string;
-  tag?: "High demand" | "Low competition";
+  tag?: "High demand" | "Low competition" | "Rising";
   score?: 1 | 2 | 3;
 }
 export interface Opportunities {

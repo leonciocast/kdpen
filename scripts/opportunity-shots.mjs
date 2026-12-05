@@ -1,5 +1,5 @@
 // Trending on Amazon screenshots: the Create with AI prompt for each tool at 1440 and 390, with the
-// real /api/ai/opportunities answer (the bundled feed), plus selected, tooltip, loading and fallback.
+// real /api/ai/opportunities answer (from OPPORTUNITIES_FEED_URL), plus selected, tooltip, loading and fallback.
 //   BASE_URL=http://localhost:3000 OUT=review/opportunity-chips node scripts/opportunity-shots.mjs
 // Needs the app running with the test sign-in (scripts/mock-booktol.mjs) and BEDROCK_MOCK=1 BEDROCK_DISABLED=0.
 import { chromium } from "playwright";

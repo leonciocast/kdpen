@@ -1,32 +1,36 @@
 /**
- * Server side of Trending on Amazon. Reads the opportunity feed at most once a day and decides,
- * per book type, whether the prompt shows Amazon chips or only the evergreen ones.
+ * Server side of Trending on Amazon. Reads Booktol's opportunity scanner (keywords-api
+ * GET /api/v1/internal/opportunities, refreshed daily on Booktol's server) and decides, per book
+ * type, whether the prompt shows Amazon chips or only the evergreen ones.
  *
- * Where the feed comes from (first that works):
- *   1. OPPORTUNITIES_FEED_URL  — a JSON file a daily job publishes (read-only GET, 5 s timeout).
- *   2. OPPORTUNITIES_FEED_FILE — the same JSON on the server's disk.
- *   3. The feed bundled with this release (src/lib/ai/opportunities/feed.json).
- * Bad, missing or stale data never errors: the member just sees the evergreen chips.
+ *   OPPORTUNITIES_FEED_URL     the scanner endpoint (all types in one answer), e.g.
+ *                              http://127.0.0.1:8020/api/v1/internal/opportunities
+ *   OPPORTUNITIES_SERVICE_KEY  sent as X-Booktol-Service-Key (the keywords-api service key)
+ *
+ * Read at most every 3 hours (30 minutes after a failure); the last good answer is kept.
+ * Unset, bad, missing or stale data never errors: members just see the evergreen chips.
+ * No opportunity data is bundled in this repo.
  */
-import { promises as fs } from "node:fs";
 import { z } from "zod";
-import bundled from "./feed.json";
-import { MAX_CHIPS, MIN_CHIPS, type OppFeed } from "./score";
 import { EVERGREEN_THEMES, OPP_TOOLS, type OppTool } from "./themes";
 
-const DAY = 24 * 60 * 60 * 1000;
-const RETRY_AFTER_FAIL = 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+const REFRESH = 3 * HOUR;
+const RETRY_AFTER_FAIL = HOUR / 2;
+export const MIN_CHIPS = 6;
+export const MAX_CHIPS = 8;
 
+export type OppTag = "High demand" | "Low competition" | "Rising";
 const Chip = z.object({
   theme: z.string().min(2).max(40).regex(/^[A-Za-z][A-Za-z0-9 '&-]*$/),
-  tag: z.enum(["High demand", "Low competition"]),
+  tag: z.enum(["High demand", "Low competition", "Rising"]),
   score: z.union([z.literal(1), z.literal(2), z.literal(3)]),
-  evidence: z.record(z.string(), z.unknown()).optional(),
 });
 const Feed = z.object({
   version: z.literal(1),
   asOf: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  types: z.object(Object.fromEntries(OPP_TOOLS.map((t) => [t, z.array(Chip).max(20)])) as Record<OppTool, z.ZodArray<typeof Chip>>),
+  types: z.object(Object.fromEntries(OPP_TOOLS.map((t) => [t, z.array(Chip).max(20).catch([])])) as Record<OppTool, z.ZodCatch<z.ZodArray<typeof Chip>>>),
 });
 type ValidFeed = z.infer<typeof Feed>;
 
@@ -42,50 +46,41 @@ export const clearFeedCache = () => {
 
 async function readSource(): Promise<ValidFeed | null> {
   const url = process.env.OPPORTUNITIES_FEED_URL?.trim();
-  const file = process.env.OPPORTUNITIES_FEED_FILE?.trim();
+  if (!url) return null;
+  const key = process.env.OPPORTUNITIES_SERVICE_KEY?.trim();
   try {
-    if (url) {
-      const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(5000), headers: { Accept: "application/json" } });
-      if (r.ok) return parseFeed(await r.json());
-    } else if (file) {
-      return parseFeed(JSON.parse(await fs.readFile(file, "utf8")));
-    }
+    const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(5000), headers: { Accept: "application/json", ...(key ? { "X-Booktol-Service-Key": key } : {}) } });
+    if (r.ok) return parseFeed(await r.json());
   } catch {
-    /* falls through to the last good feed, then the bundled one */
+    /* keep the last good feed */
   }
   return null;
 }
 
-/** The current feed, refreshed at most once a day (an hour after a failed read). */
 export async function loadFeed(now = Date.now()): Promise<ValidFeed | null> {
   if (cache && now - cache.at < cache.ttl) return cache.feed;
   const fresh = await readSource();
-  const fallback = parseFeed(bundled as unknown as OppFeed);
-  const usedSource = !!fresh || (!process.env.OPPORTUNITIES_FEED_URL && !process.env.OPPORTUNITIES_FEED_FILE);
-  const feed = fresh ?? cache?.feed ?? fallback;
-  cache = { at: now, ttl: usedSource ? DAY : RETRY_AFTER_FAIL, feed: newest(feed, fallback) };
+  cache = { at: now, ttl: fresh ? REFRESH : RETRY_AFTER_FAIL, feed: fresh ?? cache?.feed ?? null };
   return cache.feed;
 }
-const newest = (a: ValidFeed | null, b: ValidFeed | null) => (!a ? b : !b ? a : a.asOf >= b.asOf ? a : b);
 
 export interface OpportunityChip {
   theme: string;
-  tag?: "High demand" | "Low competition";
+  tag?: OppTag;
   score?: 1 | 2 | 3;
 }
 export interface OpportunityAnswer {
   source: "amazon" | "evergreen";
-  /** YYYY-MM-DD of the Amazon snapshot, or null for evergreen. */
   updated: string | null;
   chips: OpportunityChip[];
   evergreen: string[];
 }
 
+/** The scanner already hides a type after 36 h; this is the puzzles side's own guard. */
 export const maxAgeDays = () => {
-  const n = Number(process.env.OPPORTUNITIES_MAX_AGE_DAYS ?? 7);
-  return Number.isFinite(n) && n > 0 ? n : 7;
+  const n = Number(process.env.OPPORTUNITIES_MAX_AGE_DAYS ?? 2);
+  return Number.isFinite(n) && n > 0 ? n : 2;
 };
-/** Days between the snapshot day and now (by calendar day, UTC noon, so time zones can't flip it). */
 export const ageDays = (asOf: string, now: number) => Math.floor((now - Date.parse(`${asOf}T12:00:00Z`)) / DAY + 0.5);
 
 export function pickChips(feed: ValidFeed | null, tool: OppTool, now = Date.now()): OpportunityAnswer {
