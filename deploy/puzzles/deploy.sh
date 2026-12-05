@@ -61,24 +61,28 @@ echo "$PREV" > "$APP/shared/previous-release"
 if ! systemctl is-active --quiet puzzles-web && ss -ltn "( sport = :$PORT )" | grep -q ":$PORT"; then
   echo "Port $PORT is already used by something else"; exit 1
 fi
+rollback() {
+  echo "Post-switch check failed. Rolling back."
+  if [[ -n "$PREV" ]]; then ln -sfn "$PREV" "$APP/current"; sudo systemctl restart puzzles-web; else sudo systemctl stop puzzles-web; fi
+  exit 1
+}
+# From here on, ANY failure (including set -e exits) restores the previous release.
+trap rollback ERR
 ln -sfn "$REL" "$APP/current"
 sudo install -m 0644 /tmp/puzzles-web.service /etc/systemd/system/puzzles-web.service
 sudo systemctl daemon-reload
 sudo systemctl enable puzzles-web
 sudo systemctl restart puzzles-web
 sleep 6
-systemctl is-active puzzles-web
+systemctl is-active --quiet puzzles-web
 curl -fsS "http://127.0.0.1:$PORT/api/version" >/dev/null
 # The gate must be closed for a visitor with no session: a redirect to Booktol sign-in, never 200.
 code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/sudoku")
 loc=$(curl -s -o /dev/null -w '%{redirect_url}' "http://127.0.0.1:$PORT/sudoku")
-[[ "$code" == "303" && "$loc" == https://booktol.com/auth/puzzles-sso* ]] || {
-  echo "Gate check failed (got $code $loc). Rolling back."
-  if [[ -n "$PREV" ]]; then ln -sfn "$PREV" "$APP/current"; sudo systemctl restart puzzles-web; else sudo systemctl stop puzzles-web; fi
-  exit 1
-}
+[[ "$code" == "303" && "$loc" == https://booktol.com/auth/puzzles-sso* ]] || { echo "Gate check failed (got $code $loc)"; rollback; }
 api=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/mystery/status")
-[[ "$api" == "401" ]] || { echo "API gate check failed ($api)"; exit 1; }
+[[ "$api" == "401" ]] || { echo "API gate check failed ($api)"; rollback; }
+trap - ERR
 echo "Gate is closed for signed-out visitors (page 303, API 401)."
 REMOTE
 

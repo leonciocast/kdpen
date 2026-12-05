@@ -327,3 +327,28 @@ describe("proxy and routes", () => {
     await job.DELETE(req(`/api/mystery/generate/${id}`, { cookie: a, method: "DELETE" }), { params: Promise.resolve({ id }) });
   });
 });
+
+describe("recheck after subscribing", () => {
+  test("a recheck asks booktol.com again instead of reusing the remembered 'unpaid'", async () => {
+    const t = await token({ sub: "user-late" });
+    let status = "none";
+    const fetchImpl = vi.fn(async () => access("user-late", status));
+    const deps = { cfg, keys, access: { fetchImpl, ...noSleep } };
+    expect((await decide(t, deps)).kind).toBe("unpaid");
+    status = "active"; // they just subscribed
+    expect((await decide(t, deps)).kind).toBe("unpaid"); // remembered for a few seconds
+    expect((await decide(t, deps, "recheck-1")).kind).toBe("paid");
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+  test("/auth/recheck sets a fresh recheck cookie and returns to the page", async () => {
+    for (const [k, v] of Object.entries(ENV)) vi.stubEnv(k, v);
+    const { GET } = await import("../src/app/auth/recheck/route");
+    const res = await GET(new NextRequest("http://localhost:3100/auth/recheck?next=%2Fsudoku"));
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("http://localhost:3100/sudoku");
+    expect(res.cookies.get("pz_recheck")?.httpOnly).toBe(true);
+    const evil = await GET(new NextRequest("http://localhost:3100/auth/recheck?next=%2F%2Fevil.example"));
+    expect(evil.headers.get("location")).toBe("http://localhost:3100/");
+    vi.unstubAllEnvs();
+  });
+});

@@ -20,12 +20,17 @@ export function startLogin(cfg: AuthConfig, next: string): NextResponse {
   return res;
 }
 
+/** Request header the gate screens read to know which page the visitor asked for (set here only, never trusted from outside). */
+export const NEXT_HEADER = "x-pz-next";
+
 /** Show one of the calm gate screens at the URL the visitor asked for. */
 export function gateScreen(req: NextRequest, screen: "/upgrade" | "/unavailable", status: number): NextResponse {
   const url = req.nextUrl.clone();
   url.pathname = screen;
   url.search = "";
-  const res = NextResponse.rewrite(url, { status });
+  const headers = new Headers(req.headers);
+  headers.set(NEXT_HEADER, safeNext(req.nextUrl.pathname + req.nextUrl.search));
+  const res = NextResponse.rewrite(url, { status, request: { headers } });
   res.headers.set("Cache-Control", NO_STORE);
   return res;
 }

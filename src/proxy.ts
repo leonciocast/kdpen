@@ -3,12 +3,12 @@
  * Booktol creator tools are for paying Booktol users only; see docs/booktol-auth.md.
  */
 import { NextResponse, type NextRequest } from "next/server";
-import { authConfig, sessionCookieName } from "@/lib/auth/config";
+import { authConfig, recheckCookieName, sessionCookieName } from "@/lib/auth/config";
 import { apiDenied, decide } from "@/lib/auth/gate";
 import { NO_STORE, gateScreen, startLogin } from "@/lib/auth/responses";
 
 /** Reachable without a plan: the sign-in round trip, the gate screens and the build id. */
-const PUBLIC = new Set(["/auth/start", "/auth/callback", "/auth/signout", "/api/auth/session", "/api/version", "/upgrade", "/unavailable"]);
+const PUBLIC = new Set(["/auth/start", "/auth/recheck", "/auth/callback", "/auth/signout", "/api/auth/session", "/api/version", "/upgrade", "/unavailable"]);
 
 export async function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
@@ -17,7 +17,7 @@ export async function proxy(req: NextRequest) {
   const cfg = authConfig();
   if (!cfg) return api ? apiDenied("unavailable") : gateScreen(req, "/unavailable", 503);
 
-  const d = await decide(req.cookies.get(sessionCookieName(cfg))?.value, { cfg });
+  const d = await decide(req.cookies.get(sessionCookieName(cfg))?.value, { cfg }, req.cookies.get(recheckCookieName(cfg))?.value ?? "");
   if (d.kind === "paid") {
     const res = NextResponse.next();
     res.headers.set("Cache-Control", NO_STORE);

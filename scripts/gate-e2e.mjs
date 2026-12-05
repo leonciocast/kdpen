@@ -51,6 +51,22 @@ async function session(name, user, path) {
   check(errors.length === 0, `paid: no console errors ${errors.join(" | ")}`);
   await ctx.close();
 }
+// ---- subscribed just now: "I already have a plan" asks booktol.com again (no stale answer)
+{
+  await fetch("http://127.0.0.1:4555/__test/subscribe?user=late&status=none", { method: "POST" }); // fresh start on reruns
+  const { ctx, page, errors, status } = await session("late", "late", "/word-search");
+  check(status === 403 && (await page.getByTestId("gate-upgrade").isVisible()), "late: upgrade screen before subscribing");
+  await page.reload();
+  check(await page.getByTestId("gate-upgrade").isVisible(), "late: still the upgrade screen (answer remembered briefly)");
+  await fetch("http://127.0.0.1:4555/__test/subscribe?user=late", { method: "POST" });
+  await Promise.all([page.waitForURL(BASE + "/word-search"), page.getByTestId("gate-retry").click()]);
+  await page.waitForLoadState("load");
+  check(!(await page.getByTestId("gate-upgrade").count()), "late: 'I already have a plan' opens the tool right after subscribing");
+  check(new URL(page.url()).pathname === "/word-search", `late: back on the same page (${page.url()})`);
+  check(errors.length === 0, `late: no console errors ${errors.join(" | ")}`);
+  await ctx.close();
+}
+
 // ---- unpaid
 {
   const { ctx, page, errors, status } = await session("unpaid", "free", "/cross-word");

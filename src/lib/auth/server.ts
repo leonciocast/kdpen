@@ -1,5 +1,5 @@
 /** Route-level check (defense in depth behind the proxy): every API route calls this first. */
-import { authConfig, sessionCookieName } from "./config";
+import { authConfig, recheckCookieName, sessionCookieName } from "./config";
 import { apiDenied, decide } from "./gate";
 import type { BooktolUser } from "./token";
 
@@ -21,7 +21,8 @@ export function readCookie(header: string | null, name: string): string | undefi
 export async function requirePaid(request: Request): Promise<{ user: BooktolUser; denied?: undefined } | { user?: undefined; denied: Response }> {
   const cfg = authConfig();
   if (!cfg) return { denied: apiDenied("unavailable") };
-  const d = await decide(readCookie(request.headers.get("cookie"), sessionCookieName(cfg)), { cfg });
+  const cookies = request.headers.get("cookie");
+  const d = await decide(readCookie(cookies, sessionCookieName(cfg)), { cfg }, readCookie(cookies, recheckCookieName(cfg)) ?? "");
   if (d.kind === "paid") return { user: d.user };
   return { denied: apiDenied(d.kind) };
 }

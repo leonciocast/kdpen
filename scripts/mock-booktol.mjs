@@ -4,7 +4,8 @@
 //   COGNITO_CLIENT_ID=test-client BOOKTOL_AUTH_ISSUER=http://127.0.0.1:4555 \
 //   BOOKTOL_ACCESS_URL=http://127.0.0.1:4555/access BOOKTOL_SSO_URL=http://127.0.0.1:4555/sso \
 //   PUZZLES_ORIGIN=http://localhost:3000 npm run start
-// Test users: "paid" (active plan), "free" (no plan), "flaky" (plan check always fails).
+// Test users: "paid" (active plan), "free" (no plan), "flaky" (plan check always fails),
+// "late" (no plan until POST /__test/subscribe?user=late, to test "I already have a plan").
 import http from "node:http";
 import { SignJWT, exportJWK, generateKeyPair } from "jose";
 
@@ -16,7 +17,7 @@ const { publicKey, privateKey } = await generateKeyPair("RS256", { extractable: 
 // every token after a mock restart look forged (the "couldn't finish signing you in" screen).
 const KID = `mock-${Date.now().toString(36)}`;
 const jwk = { ...(await exportJWK(publicKey)), kid: KID, alg: "RS256", use: "sig" };
-const PLANS = { paid: "active", free: "none", flaky: "error" };
+const PLANS = { paid: "active", free: "none", flaky: "error", late: "none" };
 
 const send = (res, status, body, type = "application/json") => {
   res.writeHead(status, { "content-type": type, "cache-control": "no-store" });
@@ -28,6 +29,12 @@ http
   .createServer(async (req, res) => {
     const url = new URL(req.url, ISS);
     if (url.pathname === "/.well-known/jwks.json") return send(res, 200, { keys: [jwk] });
+    if (url.pathname === "/__test/subscribe" && req.method === "POST") {
+      const u = url.searchParams.get("user") ?? "";
+      if (!(u in PLANS)) return send(res, 404, { error: "no such test user" });
+      PLANS[u] = url.searchParams.get("status") ?? "active";
+      return send(res, 200, { ok: true });
+    }
     if (url.pathname === "/access") {
       const token = (req.headers.authorization ?? "").replace(/^Bearer\s+/i, "");
       let sub = "";

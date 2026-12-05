@@ -30,13 +30,17 @@ export const clearGateCache = () => memo.clear();
 
 const tokenKey = (t: string) => createHash("sha256").update(t).digest("base64url");
 
-export async function decide(token: string | undefined, deps: GateDeps = { cfg: authConfig() }): Promise<Decision> {
+/**
+ * `recheck` is the value of the short-lived recheck cookie set by /auth/recheck ("I already have a plan").
+ * It is part of the memo key, so a recheck always asks booktol.com again instead of reusing an answer.
+ */
+export async function decide(token: string | undefined, deps: GateDeps = { cfg: authConfig() }, recheck = ""): Promise<Decision> {
   const cfg = deps.cfg;
   if (!cfg) return { kind: "unavailable" }; // misconfigured: closed, quietly
   const t = String(token ?? "").trim();
   if (!t) return { kind: "signed-out" };
   const now = (deps.now ?? Date.now)();
-  const key = tokenKey(t);
+  const key = tokenKey(recheck ? `${t}\u0000${recheck}` : t);
   const hit = memo.get(key);
   if (hit && hit.until > now) return hit.d; // `until` never passes the token expiry
 

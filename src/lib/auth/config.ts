@@ -94,3 +94,4 @@ export function pricingUrl(env: Record<string, string | undefined> = process.env
 /** `__Host-` cookies need https; local http testing uses plain names. */
 export const sessionCookieName = (cfg: Pick<AuthConfig, "secureCookies">) => (cfg.secureCookies ? "__Host-pz_session" : "pz_session");
 export const stateCookieName = (cfg: Pick<AuthConfig, "secureCookies">) => (cfg.secureCookies ? "__Host-pz_state" : "pz_state");
+export const recheckCookieName = (cfg: Pick<AuthConfig, "secureCookies">) => (cfg.secureCookies ? "__Host-pz_recheck" : "pz_recheck");
