@@ -10,7 +10,7 @@ import { Panel } from "@/components/ui/Panel";
 import { ChoiceCards, FINISH, Question, QuestionFlow } from "@/components/ui/Flow";
 import { useStages } from "@/components/ui/useStages";
 import { toast } from "react-toastify";
-import PageHeader from "@/components/ui/PageHeader";
+import ToolHeader from "@/components/site/ToolHeader";
 import BookExport from "@/components/ui/BookExport";
 import DesignStep from "@/components/ui/DesignStep";
 import ItemPager from "@/components/ui/ItemPager";
@@ -643,7 +643,7 @@ export default function CrossWordGenerator() {
 
   return (
     <div className="container pb-4">
-      <PageHeader icon={<BsPuzzle />} title="Crossword" lead="Turn your words and clues into numbered crosswords, from one puzzle to hundreds, then export a print-ready book." />
+      <ToolHeader tool="crossword" />
       <Stepper steps={STEPS} current={step} maxReachable={maxReachable} onSelect={goTo} />
       <div className="pg-card pg-wizard-card">
         {step === 0 && <QuestionFlow flow={stage(0)} questions={wordsQs} />}

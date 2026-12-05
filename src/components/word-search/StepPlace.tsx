@@ -50,11 +50,21 @@ export default function StepPlace({ puzzles, active, setActive, updateActive, au
           label="Placement"
           value={null}
           onPick={pick}
-          options={[
-            { value: "auto", title: "Place all words for me", text: "Every puzzle is built and filled using your settings, even for 10,000+ words. Takes a few seconds.", icon: <BsLightningCharge />, testId: "mode-auto", badge: "Recommended", cta: "Place them for me" },
-            { value: "manual", title: "Place words myself", text: "Advanced: choose where each word goes and which way it runs, with a live preview. Any direction is allowed.", icon: <BsHandIndexThumb />, testId: "mode-manual", cta: "Place them myself" },
-          ]}
+          cols={1}
+          options={[{ value: "auto", title: "Place all words for me", text: "Every puzzle is built and filled using your settings, even for 10,000+ words. Takes a few seconds.", icon: <BsLightningCharge />, testId: "mode-auto", badge: "Recommended", cta: "Place them for me" }]}
         />
+        <details className="pg-advanced" data-testid="placement-advanced">
+          <summary>
+            Advanced <span className="pg-advanced-tag">Optional</span>
+          </summary>
+          <ChoiceCards
+            label="Manual placement"
+            value={null}
+            onPick={pick}
+            cols={1}
+            options={[{ value: "manual", title: "Place words myself", text: "Advanced: choose where each word goes and which way it runs, with a live preview. Any direction is allowed.", icon: <BsHandIndexThumb />, testId: "mode-manual", cta: "Place them myself" }]}
+          />
+        </details>
         {puzzles.length > 0 && (
           <div className="pg-q-note">
             <span>

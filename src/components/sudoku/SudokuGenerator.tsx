@@ -6,7 +6,7 @@ import { ChoiceCards, FINISH, Question, QuestionFlow } from "@/components/ui/Flo
 import { useStages } from "@/components/ui/useStages";
 import { Panel, SubStep } from "@/components/ui/Panel";
 import { toast } from "react-toastify";
-import PageHeader from "@/components/ui/PageHeader";
+import ToolHeader from "@/components/site/ToolHeader";
 import BookExport from "@/components/ui/BookExport";
 import DesignStep from "@/components/ui/DesignStep";
 import ItemPager from "@/components/ui/ItemPager";
@@ -224,7 +224,7 @@ export default function SudokuGenerator() {
 
   return (
     <div className="container pb-4">
-      <PageHeader icon={<BsGrid3X3Gap />} title="Sudoku" lead="Generate up to 1,000 sudoku puzzles from easy to expert, each with one solution, and export a print-ready book." />
+      <ToolHeader tool="sudoku" />
       <Stepper steps={STEPS} current={step} maxReachable={puzzles.length ? 3 : 0} onSelect={goTo} />
       <div className="pg-card pg-wizard-card">
         {step === 0 && <QuestionFlow flow={stage(0)} questions={chooseQs} />}

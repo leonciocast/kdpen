@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import { SITE } from "@/lib/site";
 import React, { useEffect, useRef } from "react";
 import { BsArrowLeft, BsArrowRight, BsCheckCircleFill, BsInfoCircleFill } from "react-icons/bs";
 
@@ -90,7 +90,7 @@ export function QuestionFlow({ questions, flow, stageLabel }: { questions: Quest
     <div ref={ref} onKeyDown={onKeyDown} data-question={q.key}>
       <div className="pg-card-body">
         <div className={`pg-q ${q.wide ? "wide" : ""}`} key={q.key}>
-          {questions.length > 1 && (
+          {(label || questions.length > 1) && (
             <div className="pg-q-meta" data-testid="question-meta">
               <span>
                 {label ? `${label} · ` : ""}Question {idx + 1} of {questions.length}
@@ -115,9 +115,9 @@ export function QuestionFlow({ questions, flow, stageLabel }: { questions: Quest
             <BsArrowLeft /> Back
           </button>
         ) : (
-          <Link href="/" className="btn btn-light" data-testid="wizard-back">
+          <a href={SITE.activityBooks} className="btn btn-light" data-testid="wizard-back">
             <BsArrowLeft /> Back
-          </Link>
+          </a>
         )}
         <div className="pg-footer-right">
           <div aria-live="polite" data-testid="wizard-hint">
@@ -157,7 +157,7 @@ export interface ChoiceOption<T extends string> {
 }
 
 /** Big tappable cards in the style of the home page tool cards. */
-export function ChoiceCards<T extends string>({ options, value, onPick, cols = 2, label }: { options: ChoiceOption<T>[]; value?: T | null; onPick: (v: T) => void; cols?: 2 | 3 | 4; label: string }) {
+export function ChoiceCards<T extends string>({ options, value, onPick, cols = 2, label }: { options: ChoiceOption<T>[]; value?: T | null; onPick: (v: T) => void; cols?: 1 | 2 | 3 | 4; label: string }) {
   return (
     <div className={`pg-choice-cards cols-${cols}`} role="radiogroup" aria-label={label}>
       {options.map((o) => {

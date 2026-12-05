@@ -27,8 +27,7 @@ async function open(base) {
   page.on("response", (r) => r.status() >= 400 && errors.push(`HTTP ${r.status()} ${r.url()}`));
   await ctx.exposeFunction("__err", (t) => errors.push(`error toast: ${t}`));
   await ctx.addInitScript(() => new MutationObserver(() => document.querySelectorAll(".Toastify__toast--error").forEach((el) => !el.dataset.seen && ((el.dataset.seen = "1"), window.__err?.(el.textContent)))).observe(document, { childList: true, subtree: true }));
-  await page.goto(base + "/word-search", { waitUntil: "networkidle" });
-  await page.click('[data-testid="ws-type-mystery"]');
+  await page.goto(base + "/word-search?type=mystery", { waitUntil: "networkidle" }); // needs a NEXT_PUBLIC_MYSTERY_PREVIEW=1 build
   await page.waitForTimeout(600);
   return page;
 }

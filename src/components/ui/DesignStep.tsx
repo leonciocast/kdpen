@@ -2,6 +2,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { BsCheck2Circle, BsCheckCircleFill, BsDownload, BsEye, BsSliders, BsTrash, BsUpload, BsArrowCounterclockwise, BsSave } from "react-icons/bs";
 import { Panel } from "./Panel";
+import Callout from "./Callout";
 import { toast } from "react-toastify";
 import { TEMPLATES, templateDesign } from "@/lib/design/templates";
 import { DESIGN_OPTIONS, designFromJson, designToJson } from "@/lib/design/presets";
@@ -198,7 +199,8 @@ export default function DesignStep({ tool, api, buildSample, listName, shapeStat
     body: (
       <div className="row g-4">
         <div className="col-lg-7">
-          <div className="pg-template-grid" role="radiogroup" aria-label="Templates">
+          <div className="pg-field-label" id="templates-label">Templates</div>
+          <div className="pg-template-grid" role="radiogroup" aria-labelledby="templates-label">
             {TEMPLATES.map((t) => (
               <button
                 key={t.id}
@@ -208,16 +210,23 @@ export default function DesignStep({ tool, api, buildSample, listName, shapeStat
                 className={`pg-template-card ${design.template === t.id ? "active" : ""}`}
                 onClick={() => setDesign({ ...templateDesign(t.id), header: { ...templateDesign(t.id).header, text: design.header.text }, shape: design.shape })}
                 data-testid={`template-${t.id}`}
+                title={t.description}
               >
+                <span className="pg-template-thumb" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                  <i />
+                </span>
                 <strong>
                   {t.name}
                   {design.template === t.id && <BsCheckCircleFill className="pg-template-check" aria-label="Selected" />}
                 </strong>
-                <span>{t.description}</span>
+                <span className="pg-template-desc">{t.description}</span>
               </button>
             ))}
           </div>
-
+          <Callout className="mt-3">You can fine-tune fonts, header, grid, colours and page numbers in the next questions, or keep the template as it is.</Callout>
         </div>
         <div className="col-lg-5">{preview}</div>
       </div>

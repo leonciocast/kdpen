@@ -340,8 +340,7 @@ async function run(browser, spec, idx) {
 
   // Tool flows ----------------------------------------------------------------
   async function mystery() {
-    await page.goto(BASE + "/word-search", { waitUntil: "networkidle" });
-    await click("ws-type-mystery");
+    await page.goto(BASE + "/word-search?type=mystery", { waitUntil: "networkidle" });
     await click(`my-source-${spec.source}`);
     if (spec.source === "starter") {
       await wobble();

@@ -1,16 +1,17 @@
-// Screenshot every question of every tool at 1280px: node scripts/wizard-screens.mjs  (server on :3000)
+// Screenshot every question of every tool (default 1280px; VIEWPORT=390x844 OUT=… to change): node scripts/wizard-screens.mjs  (server on :3000)
 // Writes review/wizard/<tool>_<nn>_<screen>.png. Also exercises Back, Skip, Enter and "add more". Fails on console errors.
 import { chromium } from "playwright";
 import { signInEveryContext } from "./lib/e2e-signin.mjs";
 import fs from "node:fs";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
-const OUT = "review/wizard";
+const OUT = process.env.OUT ?? "review/wizard";
+const [VW, VH] = (process.env.VIEWPORT ?? "1280x900").split("x").map(Number);
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch();
 signInEveryContext(browser, BASE);
-const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
+const ctx = await browser.newContext({ viewport: { width: VW, height: VH }, acceptDownloads: true });
 const page = await ctx.newPage();
 const errors = [];
 const checks = [];
@@ -141,9 +142,10 @@ await shot("ws_4_review");
 await next();
 await sharedDesignExport("ws", 5);
 // Manual placement is its own screen
-await page.click('text=Place words'); // stepper
+await page.click('.pg-stepper button[title="Place words"]'); // stepper (labels are hidden on phones)
 await back();
 await expectQ("how", "ws: back from puzzles → placement choice");
+await page.click('[data-testid="placement-advanced"] > summary');
 await page.click('[data-testid="mode-manual"]');
 await pause(500);
 await shot("ws_3c_place_manual");

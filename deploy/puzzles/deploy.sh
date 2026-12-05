@@ -27,6 +27,8 @@ cd "$ROOT"
 echo "==> Local checks"
 [[ -z "$(git status --porcelain)" ]] || { echo "Working tree not clean"; exit 1; }
 [[ "$(git rev-parse HEAD)" == "$SHA"* ]] || { echo "HEAD is not the approved commit $SHA"; exit 1; }
+git fetch -q origin main
+git merge-base --is-ancestor HEAD origin/main || { echo "The approved commit is not on main. Deploy main only."; exit 1; }
 npm ci --no-audit --no-fund
 npm run lint
 npm test
@@ -37,6 +39,8 @@ echo "==> Upload source for $SHA"
   || { echo "Missing $APP/shared/.env on the server (see README step 3)"; exit 1; }
 "${SSH[@]}" "grep -q '^COGNITO_CLIENT_ID=.' $APP/shared/.env && grep -q '^COGNITO_USER_POOL_ID=.' $APP/shared/.env" \
   || { echo "Server env file lacks COGNITO_USER_POOL_ID / COGNITO_CLIENT_ID"; exit 1; }
+"${SSH[@]}" "! grep -Eq '^(NEXT_PUBLIC_MYSTERY_PREVIEW|BEDROCK_MOCK)=' $APP/shared/.env" \
+  || { echo "Server env file has a test-only setting (NEXT_PUBLIC_MYSTERY_PREVIEW / BEDROCK_MOCK). Remove it."; exit 1; }
 rsync -az --delete -e "ssh -i \"$KEY_PATH\"" \
   --exclude .git --exclude node_modules --exclude .next --exclude review --exclude '.env*' \
   ./ "$HOST:$REL/"
@@ -84,8 +88,11 @@ loc=$(curl -s -o /dev/null -w '%{redirect_url}' "http://127.0.0.1:$PORT/sudoku")
 [[ "$code" == "303" && "$loc" == https://booktol.com/auth/puzzles-sso* ]] || { echo "Gate check failed (got $code $loc)"; rollback; }
 api=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/mystery/status")
 [[ "$api" == "401" ]] || { echo "API gate check failed ($api)"; rollback; }
+# The Booktol favicon must load for signed-out visitors too (browser tab on the sign-in hop).
+fav=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/favicon.svg")
+[[ "$fav" == "200" ]] || { echo "Favicon check failed ($fav)"; rollback; }
 trap - ERR
-echo "Gate is closed for signed-out visitors (page 303, API 401)."
+echo "Gate is closed for signed-out visitors (page 303, API 401); favicon is public (200)."
 REMOTE
 
 echo "==> nginx site"

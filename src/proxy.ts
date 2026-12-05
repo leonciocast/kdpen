@@ -38,5 +38,5 @@ export async function proxy(req: NextRequest) {
 
 export const config = {
   // Everything except build assets and static files the gate screens themselves need.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|fonts/|assets/|vendor/).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|favicon.svg|favicon-16x16.png|favicon-32x32.png|apple-touch-icon.png|icon-192.png|icon-512.png|site.webmanifest|pm/|fonts/|assets/|vendor/).*)"],
 };

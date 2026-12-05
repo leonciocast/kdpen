@@ -46,6 +46,7 @@ async function session(name, user, path) {
   await page.waitForURL(BASE + "/cross-word");
   await page.waitForLoadState("networkidle");
   check(await page.locator("text=Crossword").first().isVisible(), "paid: moving between tools in the app keeps working");
+  check((await page.textContent('[data-testid="crumb-current"]')) === "Crossword", "paid: the breadcrumb follows the tool switcher");
   const api = await page.evaluate(async () => (await fetch("/api/mystery/status")).json());
   check(api.configured === false, "paid: AI mysteries stay off by default (BEDROCK_DISABLED)");
   check(errors.length === 0, `paid: no console errors ${errors.join(" | ")}`);
@@ -81,9 +82,9 @@ async function session(name, user, path) {
     return { status: r.status, body: await r.json() };
   });
   check(api.status === 403 && api.body.code === "plan-required", "unpaid: API refuses with 403 plan-required");
-  await page.click('a[href="/sudoku"]');
-  await page.waitForTimeout(1500);
-  check(await page.getByTestId("gate-upgrade").isVisible(), "unpaid: in-app links also land on the upgrade screen");
+  // The gate screens have no tool links (Booktol design); opening another tool's address is gated the same way.
+  await page.goto(BASE + "/sudoku", { waitUntil: "load" });
+  check(await page.getByTestId("gate-upgrade").isVisible(), "unpaid: other tool addresses also land on the upgrade screen");
   check(!(await page.locator('[data-testid="quick-custom"], [data-testid="generate-sudoku"]').count()), "unpaid: the tool never renders");
   check(errors.length === 0, `unpaid: no console errors ${errors.join(" | ")}`);
   await ctx.close();
@@ -95,10 +96,9 @@ async function session(name, user, path) {
   check(status === 503, `outage: answered 503 (${status})`);
   check(await page.getByTestId("gate-unavailable").isVisible(), "outage: calm 'one moment' screen, tools stay closed");
   check(!(await page.locator('[data-testid="choose-type"], #wordInput').count()), "outage: never fails open");
-  await page.click('a[href="/sudoku"]');
-  await page.waitForURL(BASE + "/sudoku");
+  await page.goto(BASE + "/sudoku", { waitUntil: "load" });
   const calm = await page.getByTestId("gate-unavailable").waitFor({ timeout: 10000 }).then(() => true, () => false);
-  check(calm && !(await page.locator('[data-testid="quick-custom"]').count()), "outage: in-app links also land on the calm screen");
+  check(calm && !(await page.locator('[data-testid="quick-custom"]').count()), "outage: other tool addresses also land on the calm screen");
   await page.screenshot({ path: `${OUT}/04_check_unavailable.png` });
   check(errors.length === 0, `outage: no console errors ${errors.join(" | ")}`);
   await ctx.close();
