@@ -8,7 +8,7 @@
 import { createHash } from "node:crypto";
 import type { JWTVerifyGetKey } from "jose";
 import { authConfig, type AuthConfig } from "./config";
-import { checkPaidAccess, type AccessOptions } from "./access";
+import { checkPaidAccessDetailed, type AccessOptions } from "./access";
 import { verifyIdToken, type BooktolUser } from "./token";
 
 export type Decision = { kind: "paid"; user: BooktolUser } | { kind: "signed-out" } | { kind: "unpaid"; user: BooktolUser } | { kind: "unavailable" };
@@ -46,8 +46,8 @@ export async function decide(token: string | undefined, deps: GateDeps = { cfg: 
 
   const v = await verifyIdToken(t, cfg, deps.keys);
   if (!v.ok) return v.reason === "invalid" ? { kind: "signed-out" } : { kind: "unavailable" };
-  const r = await checkPaidAccess(cfg.accessUrl, t, v.user.sub, deps.access);
-  const d: Decision = r === "paid" ? { kind: "paid", user: v.user } : r === "unpaid" ? { kind: "unpaid", user: v.user } : r === "signed-out" ? { kind: "signed-out" } : { kind: "unavailable" };
+  const { result: r, trialing } = await checkPaidAccessDetailed(cfg.accessUrl, t, v.user.sub, deps.access);
+  const d: Decision = r === "paid" ? { kind: "paid", user: trialing ? { ...v.user, trial: true } : v.user } : r === "unpaid" ? { kind: "unpaid", user: v.user } : r === "signed-out" ? { kind: "signed-out" } : { kind: "unavailable" };
   if (d.kind === "paid" || d.kind === "unpaid") {
     if (memo.size >= MAX_ENTRIES) memo.delete(memo.keys().next().value as string);
     memo.set(key, { d, until: Math.min(now + (d.kind === "paid" ? PAID_MS : UNPAID_MS), v.user.exp * 1000) });

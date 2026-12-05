@@ -7,6 +7,8 @@ export interface BooktolUser {
   email: string;
   /** Seconds since epoch. */
   exp: number;
+  /** Set by the paid gate when booktol.com reports a free trial ("trialing"). */
+  trial?: boolean;
 }
 
 export type TokenResult = { ok: true; user: BooktolUser } | { ok: false; reason: "invalid" | "unavailable" };

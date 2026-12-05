@@ -1,5 +1,6 @@
 import { GenerateRequest } from "@/lib/ai/schema";
-import { aiConfigured, rateLimited, startJob } from "@/lib/ai/server";
+import { aiConfigured, mysteryCeilingUsd, startJob } from "@/lib/ai/server";
+import { denyMessage, meter } from "@/lib/ai/books/meter";
 import { requirePaid } from "@/lib/auth/server";
 
 export const runtime = "nodejs";
@@ -18,11 +19,16 @@ export async function POST(request: Request) {
   }
   const parsed = GenerateRequest.safeParse(body);
   if (!parsed.success) return Response.json({ error: "Some options are out of range.", details: parsed.error.issues.slice(0, 5).map((i) => `${i.path.join(".")}: ${i.message}`) }, { status: 400 });
-  // Limits are per Booktol account (a forwarded IP header can be faked).
-  const ip = gate.user.sub;
-  const wait = rateLimited(ip);
-  if (wait) return Response.json({ error: `Too many requests. Try again in ${Math.ceil(wait / 60)} min.` }, { status: 429, headers: { "Retry-After": String(wait) } });
-  const job = startJob(parsed.data, ip);
+  // Limits are per Booktol member: the cost meter holds this book's worst-case cost against the caps.
+  const owner = gate.user.sub;
+  // One book = one credit, charged only if the book is written (failed runs never charge).
+  const run = meter().openRun(owner);
+  if (!run.ok) return Response.json({ error: denyMessage(run.reason), code: `limit-${run.reason}`, resetsAt: run.resetsAt }, { status: 429 });
+  const step = meter().useRun(owner, run.runId);
+  if (!step.ok) return Response.json({ error: denyMessage(step.reason), code: `limit-${step.reason}`, resetsAt: step.resetsAt }, { status: 429 });
+  const res = meter().reserve(owner, { usd: mysteryCeilingUsd(parsed.data.caseCount), op: "mystery-book", trial: gate.user.trial === true });
+  if (!res.ok) return Response.json({ error: denyMessage(res.reason), code: `limit-${res.reason}`, resetsAt: res.resetsAt }, { status: 429 });
+  const job = startJob(parsed.data, owner, res.hold, () => meter().runSucceeded(owner, run.runId, "mystery-book"));
   if (typeof job === "string") return Response.json({ error: job }, { status: 429 });
   return Response.json({ id: job.id }, { status: 202 });
 }
