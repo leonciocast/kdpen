@@ -33,7 +33,7 @@ surprise setting (place, era, names), and the last 8 titles are kept in the brow
    screen (notes and cost behind a disclosure; ⋯ per case: **Regenerate this case** →
    `POST /api/mystery/regenerate-case`, Remove; ⋯ for the book: Customize, **Edit as text**).
 
-Limits: 20 requests per IP per 10 minutes, 2 books at a time per IP, 200 cases per book,
+Limits: the per-member credits and cost meter (docs/ai-books.md: a book is 1 credit, "Regenerate this case" is a free single regenerate), 2 books at a time per member, 200 cases per book,
 3 minutes per model call, 20 minutes per book. Throttling is retried with exponential backoff.
 Each call and each book is logged on the server with tokens and an estimated cost:
 

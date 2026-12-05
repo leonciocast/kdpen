@@ -34,6 +34,8 @@ export const DEFAULT_FRONT_MATTER: FrontMatter = {
 };
 
 export const FRONT_MATTER_STORAGE_KEY = "puzzle-generator.front-matter.v1";
+/** Export → Extra pages, remembered per tool (`${EXTRAS_STORAGE_KEY}.${tool}`). */
+export const EXTRAS_STORAGE_KEY = "puzzle-generator.extras.v1";
 
 /** Copyright text with {year}, {author} and {imprint} filled in. */
 export function resolveNotice(fm: FrontMatter): string {

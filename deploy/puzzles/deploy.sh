@@ -79,6 +79,10 @@ echo "==> Upload source for $SHA"
   || { echo "Server env file lacks COGNITO_USER_POOL_ID / COGNITO_CLIENT_ID"; exit 1; }
 "${SSH[@]}" "! grep -Eq '^(NEXT_PUBLIC_MYSTERY_PREVIEW|BEDROCK_MOCK)=' $APP/shared/.env" \
   || { echo "Server env file has a test-only setting (NEXT_PUBLIC_MYSTERY_PREVIEW / BEDROCK_MOCK). Remove it."; exit 1; }
+# AI settings live in puzzles-web.service; the env file would override them (EnvironmentFile wins), and the
+# app must use the instance role, never keys. Names only are checked; no values are printed.
+"${SSH[@]}" "! grep -Eq '^(BEDROCK_DISABLED|BEDROCK_USE_INSTANCE_ROLE|AI_IMAGES_ENABLED|AI_TEXT_REGION|AI_IMAGE_REGION|AWS_REGION|AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|AWS_PROFILE)=' $APP/shared/.env" \
+  || { echo "Server env file sets an AI/AWS name that belongs in puzzles-web.service (or keys). Remove that line (see README)."; exit 1; }
 rsync -az --delete -e "ssh -i \"$KEY_PATH\"" \
   --exclude .git --exclude node_modules --exclude .next --exclude review --exclude '.env*' \
   ./ "$HOST:$REL/"
@@ -108,15 +112,20 @@ echo "$PREV" > "$APP/shared/previous-release"
 if ! systemctl is-active --quiet puzzles-web && ss -ltn "( sport = :$PORT )" | grep -q ":$PORT"; then
   echo "Port $PORT is already used by something else"; exit 1
 fi
+UNIT=/etc/systemd/system/puzzles-web.service
+UNIT_BAK="$APP/shared/puzzles-web.service.previous"
+if [[ -f "$UNIT" ]]; then sudo cp -p "$UNIT" "$UNIT_BAK"; else rm -f "$UNIT_BAK"; fi
 rollback() {
   trap - ERR
-  echo "Post-switch check failed. Rolling back."
+  echo "Post-switch check failed. Rolling back (release and unit file)."
+  if [[ -f "$UNIT_BAK" ]]; then sudo install -m 0644 "$UNIT_BAK" "$UNIT"; sudo systemctl daemon-reload; fi
   if [[ -n "$PREV" ]]; then ln -sfn "$PREV" "$APP/current"; sudo systemctl restart puzzles-web; else sudo systemctl stop puzzles-web; fi
   exit 1
 }
 # From here on, ANY failure (including set -e exits) restores the previous release.
 set -o errtrace
 trap rollback ERR
+sudo install -d -o ubuntu -g www-data -m 0750 "$APP/shared/ai-usage"
 ln -sfn "$REL" "$APP/current"
 sudo install -m 0644 /tmp/puzzles-web.service /etc/systemd/system/puzzles-web.service
 sudo systemctl daemon-reload
@@ -131,11 +140,16 @@ loc=$(curl -s -o /dev/null -w '%{redirect_url}' "http://127.0.0.1:$PORT/sudoku")
 [[ "$code" == "303" && "$loc" == https://booktol.com/auth/puzzles-sso* ]] || { echo "Gate check failed (got $code $loc)"; rollback; }
 api=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/mystery/status")
 [[ "$api" == "401" ]] || { echo "API gate check failed ($api)"; rollback; }
+# Create with AI is members-only too: usage and every AI route refuse a visitor with no session.
+for p in /api/ai/usage; do c=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT$p"); [[ "$c" == "401" ]] || { echo "AI gate check failed ($p $c)"; rollback; }; done
+for p in /api/ai/plan /api/ai/word-search/words /api/ai/crossword/words /api/ai/sudoku/front-matter /api/ai/images; do
+  c=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' "http://127.0.0.1:$PORT$p"); [[ "$c" == "401" ]] || { echo "AI gate check failed (POST $p $c)"; rollback; }
+done
 # The Booktol favicon must load for signed-out visitors too (browser tab on the sign-in hop).
 fav=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/favicon.svg")
 [[ "$fav" == "200" ]] || { echo "Favicon check failed ($fav)"; rollback; }
 trap - ERR
-echo "Gate is closed for signed-out visitors (page 303, API 401); favicon is public (200)."
+echo "Gate is closed for signed-out visitors (page 303, API and AI routes 401); favicon is public (200)."
 REMOTE
 
 echo "==> nginx site"

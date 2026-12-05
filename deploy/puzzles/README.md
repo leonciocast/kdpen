@@ -48,16 +48,17 @@ The host also has `v22.21.1` under nvm; switching the pin means changing both pl
 
 3. **Server env file** `/var/www/puzzles-web/shared/.env` (owner ubuntu:www-data, mode 0640). Names only:
    - `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`: the same Booktol user pool and web app client booktol.com uses.
-   - `BEDROCK_DISABLED=1` (keep; AI mysteries stay off).
+   - **No** `BEDROCK_DISABLED`, `AI_*`, `AWS_REGION` or AWS key lines: Create with AI is configured in
+     `puzzles-web.service` (on, through the EC2 instance role) and the env file would override it. The deploy refuses them.
    - Never set `NEXT_PUBLIC_MYSTERY_PREVIEW` or `BEDROCK_MOCK` here (test-only; the deploy refuses them).
    - Nothing else is needed: the sign-in, plan-check and pricing URLs default to booktol.com.
-   No AWS keys go in this file while AI mysteries are off.
+   No AWS keys go in this file, ever: Bedrock uses the instance role (docs/ai-books-aws-setup.md).
 
 4. **Deploy** (from the Mac, on the approved commit of `main`; the script refuses anything that is not on `main`):
    `HOST=ubuntu@<booktol-ec2-host> KEY_PATH=<ssh key> bash deploy/puzzles/deploy.sh --approved <sha>`
    It runs lint, tests and the build locally, uploads to a new release folder, checks the pinned Node on the server,
    builds there with it, switches the `current` symlink, restarts `puzzles-web`, and **refuses to finish (rolls back) unless a signed-out visit is redirected
-   to Booktol sign-in and the API answers 401**, so the tools can't go live open. Then it installs the HTTPS nginx block.
+   to Booktol sign-in and the API and every AI route answer 401**, so the tools can't go live open. Then it installs the HTTPS nginx block.
 
 5. **Smoke test as a real user:** signed out → Booktol sign-in → back to the tool; a non-paying test account sees
    the upgrade screen ("See plans" → booktol.com pricing, no price shown); a paying account can make and download a book.

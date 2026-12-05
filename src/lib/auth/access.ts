@@ -19,7 +19,7 @@ export interface AccessOptions {
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** One request. "retry" = network trouble or a server error, worth asking again. */
-async function once(accessUrl: string, token: string, subject: string, fetchImpl: typeof fetch, timeoutMs: number): Promise<AccessResult | "retry"> {
+async function once(accessUrl: string, token: string, subject: string, fetchImpl: typeof fetch, timeoutMs: number, info: { trialing?: boolean }): Promise<AccessResult | "retry"> {
   let res: Response;
   try {
     res = await fetchImpl(accessUrl, {
@@ -48,16 +48,29 @@ async function once(accessUrl: string, token: string, subject: string, fetchImpl
   if (!a || typeof a !== "object" || typeof a.active !== "boolean" || typeof a.subject !== "string" || a.subject !== subject || typeof a.status !== "string" || !a.status || (a.plan != null && typeof a.plan !== "string")) {
     return "unavailable";
   }
-  return a.active === true && ACCESS_STATUSES.has(a.status.toLowerCase()) ? "paid" : "unpaid";
+  const paid = a.active === true && ACCESS_STATUSES.has(a.status.toLowerCase());
+  info.trialing = paid && a.status.toLowerCase() === "trialing";
+  return paid ? "paid" : "unpaid";
+}
+
+/** Same as checkPaidAccess, plus whether a paid answer is a free trial (the AI cost meter uses a smaller cap then). */
+export async function checkPaidAccessDetailed(accessUrl: string, token: string, subject: string, opts: AccessOptions = {}): Promise<{ result: AccessResult; trialing: boolean }> {
+  const info: { trialing?: boolean } = {};
+  const result = await checkPaidAccessInner(accessUrl, token, subject, opts, info);
+  return { result, trialing: result === "paid" && info.trialing === true };
 }
 
 export async function checkPaidAccess(accessUrl: string, token: string, subject: string, opts: AccessOptions = {}): Promise<AccessResult> {
+  return checkPaidAccessInner(accessUrl, token, subject, opts, {});
+}
+
+async function checkPaidAccessInner(accessUrl: string, token: string, subject: string, opts: AccessOptions, info: { trialing?: boolean }): Promise<AccessResult> {
   const fetchImpl = opts.fetchImpl ?? fetch;
   const delays = opts.retryDelaysMs ?? [250, 750];
   const sleep = opts.sleep ?? wait;
   for (let i = 0; i <= delays.length; i++) {
     if (i > 0) await sleep(delays[i - 1]);
-    const r = await once(accessUrl, token, subject, fetchImpl, opts.timeoutMs ?? 2500);
+    const r = await once(accessUrl, token, subject, fetchImpl, opts.timeoutMs ?? 2500, info);
     if (r !== "retry") return r;
   }
   return "unavailable";
