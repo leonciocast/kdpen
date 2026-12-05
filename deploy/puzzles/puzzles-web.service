@@ -12,7 +12,9 @@ Environment=NODE_ENV=production
 Environment=PORT=3090
 # AI mysteries stay off unless this is changed on purpose (and the env file sets BEDROCK_DISABLED=0).
 Environment=BEDROCK_DISABLED=1
-ExecStart=/usr/bin/npm run start -- --port 3090 --hostname 127.0.0.1
+# Explicit Node (Next 16 needs >= 20.9; the system /usr/bin/node is 18 and stays for other apps).
+# Same binary as booktol-web.service. Keep in step with NODE_BIN in deploy.sh (a test checks it).
+ExecStart=/home/ubuntu/.nvm/versions/node/v20.20.2/bin/node /var/www/puzzles-web/current/node_modules/.bin/next start --port 3090 --hostname 127.0.0.1
 Restart=always
 RestartSec=5
 NoNewPrivileges=true
