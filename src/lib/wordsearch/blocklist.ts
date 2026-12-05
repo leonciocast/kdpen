@@ -4,19 +4,43 @@
  * since nobody reads a word across it; "join" mode reads across holes like the shared
  * Python scanner, for comparison.
  *
- * The list itself ships only as hashes (blocklistData.ts) and is never shown in the app.
+ * The list itself ships only as hashes (blocklistData.ts, blocklistEsData.ts) and is never shown in the app.
+ * Spanish puzzles check the English list and the basic Spanish list together (a Spanish book can still
+ * hold an English-looking grid word).
  */
 import {
   BLOCKED_TOKEN_HASHES,
   BLOCKED_TOKEN_LENGTHS,
   INNOCENT_STEMS,
 } from "./blocklistData";
+import {
+  BLOCKED_TOKEN_HASHES_ES,
+  BLOCKED_TOKEN_LENGTHS_ES,
+  INNOCENT_STEMS_ES,
+} from "./blocklistEsData";
+import { foldAccents, type WordsLang } from "../wordsLang";
 
 type Cell = [number, number];
-const HASHES = new Set(BLOCKED_TOKEN_HASHES);
-const MAX_LEN = Math.max(...BLOCKED_TOKEN_LENGTHS);
-const LENGTHS = new Set(BLOCKED_TOKEN_LENGTHS);
-const STEMS = INNOCENT_STEMS;
+
+interface Lists {
+  hashes: Set<number>;
+  lengths: Set<number>;
+  maxLen: number;
+  stems: readonly string[];
+}
+const EN_LISTS: Lists = {
+  hashes: new Set(BLOCKED_TOKEN_HASHES),
+  lengths: new Set(BLOCKED_TOKEN_LENGTHS),
+  maxLen: Math.max(...BLOCKED_TOKEN_LENGTHS),
+  stems: INNOCENT_STEMS,
+};
+const ES_LISTS: Lists = {
+  hashes: new Set([...BLOCKED_TOKEN_HASHES, ...BLOCKED_TOKEN_HASHES_ES]),
+  lengths: new Set([...BLOCKED_TOKEN_LENGTHS, ...BLOCKED_TOKEN_LENGTHS_ES]),
+  maxLen: Math.max(...BLOCKED_TOKEN_LENGTHS, ...BLOCKED_TOKEN_LENGTHS_ES),
+  stems: [...INNOCENT_STEMS, ...INNOCENT_STEMS_ES],
+};
+const listsFor = (lang: WordsLang): Lists => (lang === "es" ? ES_LISTS : EN_LISTS);
 
 /** FNV-1a with the length mixed in (must match scripts/blocklist-hashes.mjs). */
 export function tokenHash(s: string): number {
@@ -27,7 +51,8 @@ export function tokenHash(s: string): number {
 }
 
 /** Blocked tokens inside one reading of letters: [start, end) spans, innocent stems excused. */
-export function blockedSpans(text: string): [number, number][] {
+export function blockedSpans(text: string, lang: WordsLang = "en"): [number, number][] {
+  const { hashes: HASHES, lengths: LENGTHS, maxLen: MAX_LEN } = listsFor(lang);
   const out: [number, number][] = [];
   for (let i = 0; i < text.length; i++) {
     let h = 0x811c9dc5;
@@ -37,7 +62,7 @@ export function blockedSpans(text: string): [number, number][] {
       if (
         LENGTHS.has(len) &&
         HASHES.has((h ^ Math.imul(len, 0x9e3779b1)) >>> 0) &&
-        !inStem(text, i, j + 1)
+        !inStem(text, i, j + 1, lang)
       )
         out.push([i, j + 1]);
     }
@@ -45,8 +70,8 @@ export function blockedSpans(text: string): [number, number][] {
   return out;
 }
 
-function inStem(text: string, a: number, b: number): boolean {
-  for (const s of STEMS) {
+function inStem(text: string, a: number, b: number, lang: WordsLang): boolean {
+  for (const s of listsFor(lang).stems) {
     for (
       let k = text.indexOf(s, Math.max(0, b - s.length));
       k >= 0 && k <= a;
@@ -58,11 +83,11 @@ function inStem(text: string, a: number, b: number): boolean {
 }
 
 /** True when a word (or phrase) contains a blocked token forwards or backwards. */
-export function wordIsBlocked(word: string): boolean {
-  const w = word.toUpperCase().replace(/[^A-Z]/g, "");
+export function wordIsBlocked(word: string, lang: WordsLang = "en"): boolean {
+  const w = foldAccents(word).replace(/[^A-ZÑ]/g, "");
   return (
-    blockedSpans(w).length > 0 ||
-    blockedSpans([...w].reverse().join("")).length > 0
+    blockedSpans(w, lang).length > 0 ||
+    blockedSpans([...w].reverse().join(""), lang).length > 0
   );
 }
 
@@ -87,12 +112,13 @@ export function scanGrid(
   grid: readonly (readonly (string | null | undefined)[])[],
   words: Cell[][] = [],
   gaps: "join" | "break" = "break",
+  lang: WordsLang = "en",
 ): BlockedHit[] {
   const rows = grid.length;
   const cols = Math.max(0, ...grid.map((r) => r.length));
   const letter = (r: number, c: number) => {
     const v = (grid[r]?.[c] ?? "").toUpperCase();
-    return v.length === 1 && v >= "A" && v <= "Z" ? v : "";
+    return v.length === 1 && ((v >= "A" && v <= "Z") || v === "Ñ") ? v : "";
   };
   const owner = new Map<string, number[]>();
   words.forEach((cells, i) =>
@@ -123,7 +149,7 @@ export function scanGrid(
           if (cells.length < 3) continue;
           for (const seq of [cells, cells.slice().reverse()]) {
             const text = seq.map(([r, c]) => letter(r, c)).join("");
-            for (const [a, b] of blockedSpans(text)) {
+            for (const [a, b] of blockedSpans(text, lang)) {
               const span = seq.slice(a, b);
               const key = span
                 .map(([r, c]) => `${r},${c}`)
@@ -150,9 +176,9 @@ const NATURAL = new Set(["E", "S", "SE", "NE"]);
  * A word whose reversal holds a blocked token (PARCEL backwards is LECRAP) may only run in a
  * natural direction, so the token can only be read backwards against the usual flow.
  */
-export function allowedWordDirections<D extends string>(letters: string, dirs: D[]): D[] {
-  const w = letters.toUpperCase().replace(/[^A-Z]/g, "");
-  if (!blockedSpans([...w].reverse().join("")).length) return dirs;
+export function allowedWordDirections<D extends string>(letters: string, dirs: D[], lang: WordsLang = "en"): D[] {
+  const w = foldAccents(letters).replace(/[^A-ZÑ]/g, "");
+  if (!blockedSpans([...w].reverse().join(""), lang).length) return dirs;
   const ok = dirs.filter((d) => NATURAL.has(d));
   return ok.length ? ok : dirs;
 }

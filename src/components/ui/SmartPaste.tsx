@@ -3,6 +3,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { BsCheckCircleFill, BsChevronDown, BsFileEarmarkText, BsMagic, BsPencil, BsPlusLg, BsScissors, BsThreeDots, BsTrash, BsUnion, BsXLg } from "react-icons/bs";
 import { toast } from "react-toastify";
 import { PasteResult, PastedItem, PastedTheme, chunkSizes, lettersOf, parsePasted, reviewThemes } from "@/lib/paste/parse";
+import type { WordsLang } from "@/lib/wordsLang";
 import { PASTE_FILE_TYPES, readPasteFile } from "@/lib/paste/files";
 import { plural } from "@/lib/plural";
 
@@ -37,10 +38,10 @@ export const totalsLine = (t: PasteTotals, puzzleNoun = "puzzle", wordNoun = "wo
 
 // ------------------------------------------------------------------ paste box
 
-export function PasteBox({ value, onChange, clues, example, maxLetters }: { value: string; onChange: (v: string) => void; clues?: boolean; example: string; maxLetters?: number }) {
+export function PasteBox({ value, onChange, clues, example, maxLetters, lang }: { value: string; onChange: (v: string) => void; clues?: boolean; example: string; maxLetters?: number; lang?: WordsLang }) {
   const [drag, setDrag] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const preview = useMemo(() => (value.trim() ? parsePasted(value, { clues, maxLetters }) : null), [value, clues, maxLetters]);
+  const preview = useMemo(() => (value.trim() ? parsePasted(value, { clues, maxLetters, lang }) : null), [value, clues, maxLetters, lang]);
   const found = preview ? preview.themes.reduce((n, t) => n + t.items.length, 0) : 0;
 
   const take = async (file: File | undefined) => {
@@ -136,13 +137,14 @@ interface ReviewProps {
   longAt: number;
   longNote: (longest: number, count: number) => string;
   maxLetters: number;
+  lang?: WordsLang;
   puzzleNoun?: string;
 }
 
 const list = (ws: string[], max = 4) => (ws.length > max ? `${ws.slice(0, max).join(", ")} and ${ws.length - max} more` : ws.join(", "));
 const SHOW_CHIPS = 24;
 
-export function PasteReview({ themes, setThemes, clues, wordsPerPuzzle, longAt, longNote, maxLetters, puzzleNoun = "puzzle" }: ReviewProps) {
+export function PasteReview({ themes, setThemes, clues, wordsPerPuzzle, longAt, longNote, maxLetters, lang, puzzleNoun = "puzzle" }: ReviewProps) {
   const reviews = useMemo(() => reviewThemes(themes, { wordsPerPuzzle, longAt }), [themes, wordsPerPuzzle, longAt]);
   const totals = pasteTotals(themes, wordsPerPuzzle);
   const update = (id: number, fn: (t: DraftTheme) => DraftTheme) => setThemes((prev) => prev.map((t) => (t.id === id ? fn(t) : t)));
@@ -217,6 +219,7 @@ export function PasteReview({ themes, setThemes, clues, wordsPerPuzzle, longAt, 
           prevName={i > 0 ? themes[i - 1].name : ""}
           longNote={longNote}
           maxLetters={maxLetters}
+          lang={lang}
           wordsPerPuzzle={wordsPerPuzzle}
           puzzleNoun={puzzleNoun}
           update={(fn) => update(t.id, fn)}
@@ -293,6 +296,7 @@ function ThemeCard({
   prevName,
   longNote,
   maxLetters,
+  lang,
   wordsPerPuzzle,
   puzzleNoun,
   update,
@@ -308,6 +312,7 @@ function ThemeCard({
   prevName: string;
   longNote: (n: number, count: number) => string;
   maxLetters: number;
+  lang?: WordsLang;
   wordsPerPuzzle: number;
   puzzleNoun: string;
   update: (fn: (t: DraftTheme) => DraftTheme) => void;
@@ -322,7 +327,7 @@ function ThemeCard({
   const [all, setAll] = useState(false);
   const notesId = useId();
   const asText = (x: PastedItem) => (clues ? `${x.word} - ${x.clue ?? ""}` : x.word);
-  const parseOne = (s: string) => parsePasted(s, { clues, maxLetters }).themes.flatMap((x) => x.items);
+  const parseOne = (s: string) => parsePasted(s, { clues, maxLetters, lang }).themes.flatMap((x) => x.items);
   const wordNoun = clues ? "clue" : "word";
 
   const saveEdit = () => {

@@ -11,12 +11,15 @@ import type { Design } from "../design/types";
 import type { Slot } from "../print/arrange";
 import type { CrosswordItem } from "../crossword/pdf";
 import type { CaseStyle, MysteryItem } from "../mystery/types";
+import type { WordsLang } from "../wordsLang";
 import type { GenerateMysteryInput, GeneratedMystery } from "../mystery/model";
 
 export interface WsGenSettings {
   dirs: DirectionKey[];
   overlapWeight: number;
   decoys: DecoyLevel;
+  /** Words language: filler letters and the blocked-word check follow it. Default English. */
+  lang?: WordsLang;
 }
 
 export interface GeneratedWs {

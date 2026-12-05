@@ -198,7 +198,7 @@ export function parseCases(text: string): ParsedCases {
 
   const cases: CaseSpec[] = [];
   drafts.forEach((d, i) => {
-    const words = d.words.map(normalizeWord).filter((w) => w.replace(/[^A-ZÑ]/g, "").length >= 2);
+    const words = d.words.map((w) => normalizeWord(w)).filter((w) => w.replace(/[^A-ZÑ]/g, "").length >= 2);
     if (!words.length) {
       if (d.title || d.story.length) notes.push(`"${d.title || `Case ${i + 1}`}" has no evidence words, so it was skipped.`);
       return;

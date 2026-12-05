@@ -4,6 +4,7 @@
  * and answer keys in the browser exactly as they do for typed-in words.
  */
 import { AiError } from "../bedrock";
+import { foldAccents, type WordsLang } from "../../wordsLang";
 import {
   BookPlan,
   ClueCheck,
@@ -97,17 +98,18 @@ export interface WordListsResult extends Notes {
 }
 
 /** Clean one list: letters only, length, blocklist, no duplicates in a puzzle. */
-export function cleanWordList(words: string[], maxLetters: number): { words: string[]; dropped: number } {
+export function cleanWordList(words: string[], maxLetters: number, lang: WordsLang = "en"): { words: string[]; dropped: number } {
   const out: string[] = [];
   const seen = new Set<string>();
   let dropped = 0;
   for (const w of words) {
-    const t = tidyWordSearchWord(w);
-    if ("drop" in t || t.word.length > maxLetters || seen.has(t.word)) {
+    const t = tidyWordSearchWord(w, lang);
+    const key = "drop" in t ? "" : foldAccents(t.word); // CAFÉ and CAFE are the same grid word
+    if ("drop" in t || key.length > maxLetters || seen.has(key)) {
       dropped++;
       continue;
     }
-    seen.add(t.word);
+    seen.add(key);
     out.push(t.word);
   }
   return { words: out, dropped };
@@ -119,13 +121,20 @@ const TONES = { warm: "warm and friendly", playful: "playful and fun", calm: "ca
 
 export async function wordLists(models: Models, spend: Spend, r: WordListsRequest, signal?: AbortSignal): Promise<WordListsResult> {
   const need = r.wordsPerPuzzle;
+  const lang = r.wordsLanguage ?? "en";
+  const es = lang === "es";
   const minOk = Math.max(8, Math.ceil(need * 0.8));
   const prompt = [
     `Theme of the book: ${q(r.theme)}. Audience: ${aud(r.audience)}.`,
     ...readerLine(r),
     `For each puzzle title below, list ${need + 4} different words that clearly belong to that title.`,
     ...(r.level ? [`Word difficulty: ${LEVEL_WORDS[r.level]}`] : []),
-    `Rules: single words only, letters A–Z only (no spaces, hyphens, digits or accents), 3 to ${r.maxLetters} letters, no word repeated within a puzzle, no brand names.`,
+    ...(es
+      ? [
+          `Language of the words: write every word in Spanish (the puzzle titles above are in English; translate their meaning, don't copy them). Use common Latin American and Spain-neutral vocabulary.`,
+          `Rules: single Spanish words only (no spaces, hyphens or digits), written with their normal accents and ñ (corazón, niño, café), 3 to ${r.maxLetters} letters counted without the accents (ñ counts as one letter), no word repeated within a puzzle, no brand names.`,
+        ]
+      : [`Rules: single words only, letters A–Z only (no spaces, hyphens, digits or accents), 3 to ${r.maxLetters} letters, no word repeated within a puzzle, no brand names.`]),
     `Puzzle titles, in order:`,
     ...r.titles.map((t, i) => `${i + 1}. ${t}`),
   ].join("\n");
@@ -141,7 +150,7 @@ export async function wordLists(models: Models, spend: Spend, r: WordListsReques
       const p: string[] = [];
       if (v.puzzles.length !== r.titles.length) p.push(`Return exactly ${r.titles.length} puzzles, one per title, in order.`);
       v.puzzles.forEach((pz, i) => {
-        const c = cleanWordList(pz.words, r.maxLetters);
+        const c = cleanWordList(pz.words, r.maxLetters, lang);
         if (c.words.length < minOk) p.push(`Puzzle ${i + 1} ("${pz.title}") has only ${c.words.length} usable words; give at least ${need}.`);
       });
       return p;
@@ -150,7 +159,7 @@ export async function wordLists(models: Models, spend: Spend, r: WordListsReques
   const notes: string[] = [];
   const puzzles = r.titles.map((title, i) => {
     const got = value.puzzles[i];
-    const c = cleanWordList(got?.words ?? [], r.maxLetters);
+    const c = cleanWordList(got?.words ?? [], r.maxLetters, lang);
     if (c.dropped) notes.push(`"${title}": removed ${c.dropped} word${c.dropped === 1 ? "" : "s"} that couldn't go in a grid.`);
     if (c.words.length < minOk) notes.push(`"${title}" has ${c.words.length} words; add a few more before building.`);
     return { title, words: c.words.slice(0, need) };
@@ -181,12 +190,12 @@ export interface CrosswordWordsResult extends Notes {
   checkedBy: string;
 }
 
-function cleanEntries(entries: { answer: string; clue: string }[]) {
+function cleanEntries(entries: { answer: string; clue: string }[], lang: WordsLang = "en") {
   const out: { answer: string; letters: string; clue: string }[] = [];
   const seen = new Set<string>();
   let dropped = 0;
   for (const e of entries) {
-    const a = tidyCrosswordAnswer(e.answer);
+    const a = tidyCrosswordAnswer(e.answer, lang);
     const clue = tidyClue(e.clue);
     if ("drop" in a || seen.has(a.letters) || clue.length < 3 || clueContainsAnswer(clue, a.letters) || borrowedName(clue)) {
       dropped++;
@@ -200,12 +209,19 @@ function cleanEntries(entries: { answer: string; clue: string }[]) {
 
 export async function crosswordWords(models: Models, spend: Spend, r: CrosswordWordsRequest, signal?: AbortSignal): Promise<CrosswordWordsResult> {
   const need = r.wordsPerPuzzle;
+  const lang = r.wordsLanguage ?? "en";
+  const es = lang === "es";
   const minOk = Math.max(8, Math.ceil(need * 0.75));
   const prompt = [
     `Theme of the book: ${q(r.theme)}. Audience: ${aud(r.audience)}.`,
     ...readerLine(r),
     `For each crossword title below, give ${need + 4} answer words with one clue each.`,
-    `Answers: real words or short phrases tied to the title, 3 to 12 letters, letters A–Z only, no repeats.`,
+    ...(es
+      ? [
+          `Answers: real Spanish words or short Spanish phrases tied to the title (the titles are in English; translate their meaning), 3 to 12 letters counted without accents (ñ is one letter), written with their normal accents and ñ (corazón, niño), no repeats.`,
+          `Write every clue in English (never Spanish), and make it lead to the Spanish answer, for example: "Heart, in Spanish" for CORAZÓN.`,
+        ]
+      : [`Answers: real words or short phrases tied to the title, 3 to 12 letters, letters A–Z only, no repeats.`]),
     ...(r.level ? [`Clue difficulty: ${LEVEL_CLUES[r.level]}`] : []),
     `Clues: short, fair and unambiguous for the audience, max 90 characters; the clue must not contain the answer or a form of it; the clue's meaning must match the answer exactly (same part of speech, singular/plural).`,
     `Crossword titles, in order:`,
@@ -223,7 +239,7 @@ export async function crosswordWords(models: Models, spend: Spend, r: CrosswordW
       const p: string[] = [];
       if (v.puzzles.length !== r.titles.length) p.push(`Return exactly ${r.titles.length} crosswords, one per title, in order.`);
       v.puzzles.forEach((pz, i) => {
-        const c = cleanEntries(pz.entries);
+        const c = cleanEntries(pz.entries, lang);
         if (c.out.length < minOk) p.push(`Crossword ${i + 1} ("${pz.title}") has only ${c.out.length} usable answer/clue pairs; give at least ${need}. Clues must not contain their answer.`);
       });
       return p;
@@ -231,7 +247,7 @@ export async function crosswordWords(models: Models, spend: Spend, r: CrosswordW
   });
   const notes: string[] = [];
   const drafts = r.titles.map((title, i) => {
-    const c = cleanEntries(value.puzzles[i]?.entries ?? []);
+    const c = cleanEntries(value.puzzles[i]?.entries ?? [], lang);
     if (c.dropped) notes.push(`"${title}": removed ${c.dropped} entr${c.dropped === 1 ? "y" : "ies"} that couldn't go in a grid or gave the answer away.`);
     return { title, entries: c.out };
   });
@@ -244,10 +260,12 @@ export async function crosswordWords(models: Models, spend: Spend, r: CrosswordW
     const list = batch.map((e, i) => `${i + 1}. ANSWER: ${e.answer} | CLUE: ${e.clue}`).join("\n");
     const { value: chk } = await askJson(models, spend, {
       job: "check",
-      system: "You are a careful crossword editor. You check that each clue fits its answer exactly and fairly. Always answer by calling the tool.",
+      system: es
+        ? "You are a careful crossword editor. Each answer is a Spanish word; each clue is written in English. You check that each English clue leads to that exact Spanish answer fairly. Always answer by calling the tool."
+        : "You are a careful crossword editor. You check that each clue fits its answer exactly and fairly. Always answer by calling the tool.",
       prompt: [
         `Audience: ${aud(r.audience)}. For each numbered answer/clue pair, set ok=true only if the clue clearly and correctly leads to that exact answer (meaning, part of speech, singular/plural, spelling), does not contain the answer or a form of it, and is suitable for the audience.`,
-        `When ok=false, give a corrected clue in "rewrite" (max 90 characters, must not contain the answer).`,
+        `When ok=false, give a corrected clue in "rewrite" (max 90 characters, must not contain the answer${es ? ", written in English" : ""}).`,
         `Return one result per pair, with its number n.`,
         list,
       ].join("\n"),

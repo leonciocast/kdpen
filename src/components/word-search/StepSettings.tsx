@@ -1,6 +1,7 @@
 "use client";
 import React, { useMemo } from "react";
 import { BsBook, BsEmojiSmile, BsFire, BsLightningCharge, BsSpeedometer2 } from "react-icons/bs";
+import { WordsLanguageToggle } from "@/components/ui/WordsLanguage";
 import { Panel } from "@/components/ui/Panel";
 import { ChoiceCards, FlowCtl, Question, QuestionFlow } from "@/components/ui/Flow";
 import Callout from "@/components/ui/Callout";
@@ -205,5 +206,5 @@ export default function StepSettings({ settings, setSettings, specs, wordCount, 
     ),
   };
 
-  return <QuestionFlow questions={[difficulty, size, rules]} flow={flow} />;
+  return <QuestionFlow questions={[difficulty, size, rules]} flow={flow} toolbar={<WordsLanguageToggle tool="word-search" />} />;
 }

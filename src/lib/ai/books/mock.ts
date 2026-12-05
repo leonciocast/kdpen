@@ -10,6 +10,11 @@ import { checkModel, textModel } from "./pricing";
 const WORDS = ["APPLE", "MAPLE", "ACORN", "HARVEST", "PUMPKIN", "CIDER", "SCARF", "LEAVES", "BREEZE", "COCOA", "QUILT", "CANDLE", "ORCHARD", "SQUASH", "TWIG", "PINECONE", "MITTENS", "FLANNEL", "BONFIRE", "HAYRIDE", "CRISP", "GOLDEN", "AMBER", "RUSSET"];
 const CLUES: Record<string, string> = Object.fromEntries(WORDS.map((w) => [w, `Autumn thing spelled with ${w.length} letters`]));
 
+/** Spanish stand-ins (accents and ñ on purpose); the clues stay in English. */
+const WORDS_ES = ["MANZANA", "OTOÑO", "CORAZÓN", "NIÑO", "CAFÉ", "JARDÍN", "PINGÜINO", "ABUELA", "COSECHA", "CALABAZA", "BUFANDA", "VELA", "HOGUERA", "SIDRA", "HOJAS", "BRISA", "CACAO", "COLCHA", "HUERTO", "CALABACÍN", "MANTA", "CANCIÓN", "DUEÑO", "ÁRBOL"];
+const CLUES_ES: Record<string, string> = Object.fromEntries(WORDS_ES.map((w) => [w, `Spanish word with ${w.length} letters, autumn mood`]));
+const spanish = (prompt: string) => /in Spanish/.test(prompt);
+
 const titlesIn = (prompt: string) => [...prompt.matchAll(/^\d+\. (.+)$/gm)].map((m) => m[1]);
 
 export function mockBookLlm(job: Job, opts: { delayMs?: number; badClueEvery?: number } = {}): Llm {
@@ -30,10 +35,16 @@ export function mockBookLlm(job: Job, opts: { delayMs?: number; badClueEvery?: n
         break;
       }
       case "write_word_lists":
-        input = { puzzles: titlesIn(r.prompt).map((title, i) => ({ title, words: [...WORDS.slice(i % 4), ...WORDS.slice(0, i % 4)], })) };
+        {
+          const list = spanish(r.prompt) ? WORDS_ES : WORDS;
+          input = { puzzles: titlesIn(r.prompt).map((title, i) => ({ title, words: [...list.slice(i % 4), ...list.slice(0, i % 4)], })) };
+        }
         break;
       case "write_crossword_entries":
-        input = { puzzles: titlesIn(r.prompt).map((title) => ({ title, entries: WORDS.map((w) => ({ answer: w, clue: CLUES[w] })) })) };
+        {
+          const es = spanish(r.prompt);
+          input = { puzzles: titlesIn(r.prompt).map((title) => ({ title, entries: (es ? WORDS_ES : WORDS).map((w) => ({ answer: w, clue: (es ? CLUES_ES : CLUES)[w] })) })) };
+        }
         break;
       case "check_clues": {
         const pairs = [...r.prompt.matchAll(/^(\d+)\. ANSWER: (.+?) \| CLUE: (.+)$/gm)];

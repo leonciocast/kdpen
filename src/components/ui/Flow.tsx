@@ -54,6 +54,8 @@ export interface Question {
   hideFooter?: boolean;
   /** On phones: hint, then a full-width Next, then Back (Create with AI screens). */
   stackFooter?: boolean;
+  /** Control at the right of the "Step N · Question x of y" row (null hides the flow's default one). */
+  toolbar?: React.ReactNode | null;
 }
 
 export function resolveIndex(questions: Question[], sub?: string) {
@@ -63,7 +65,7 @@ export function resolveIndex(questions: Question[], sub?: string) {
 }
 
 /** One question at a time: indicator, a big title, a single thing to do, and Back / Skip / Next. */
-export function QuestionFlow({ questions, flow, stageLabel }: { questions: Question[]; flow: FlowCtl; stageLabel?: string }) {
+export function QuestionFlow({ questions, flow, stageLabel, toolbar }: { questions: Question[]; flow: FlowCtl; stageLabel?: string; /** Shown on every question that doesn't set its own. */ toolbar?: React.ReactNode }) {
   const idx = resolveIndex(questions, flow.sub);
   const q = questions[idx];
   const ref = useRef<HTMLDivElement>(null);
@@ -71,6 +73,8 @@ export function QuestionFlow({ questions, flow, stageLabel }: { questions: Quest
   const label = stageLabel ?? (flow.stage ? `Step ${flow.stage}` : undefined);
   const numbered = questions.filter((x) => !x.unnumbered);
   const numIdx = Math.max(0, numbered.indexOf(q));
+  const tool = q.toolbar !== undefined ? q.toolbar : toolbar;
+  const toolSlot = tool ? <div className="pg-q-tool no-print">{tool}</div> : null;
 
   useEffect(() => {
     const card = ref.current?.closest(".pg-wizard-card") ?? ref.current;
@@ -105,9 +109,10 @@ export function QuestionFlow({ questions, flow, stageLabel }: { questions: Quest
           {q.meta ? (
             <div className="pg-q-meta" data-testid="question-meta">
               <span>{q.meta}</span>
+              {toolSlot}
             </div>
           ) : (
-            (label || numbered.length > 1) && (
+            (label || numbered.length > 1 || toolSlot) && (
               <div className="pg-q-meta" data-testid="question-meta">
                 <span>
                   {label ? `${label} · ` : ""}Question {numIdx + 1} of {numbered.length}
@@ -117,6 +122,7 @@ export function QuestionFlow({ questions, flow, stageLabel }: { questions: Quest
                     <span key={x.key} className={i < numIdx ? "done" : i === numIdx ? "current" : ""} />
                   ))}
                 </span>
+                {toolSlot}
               </div>
             )
           )}

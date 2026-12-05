@@ -61,6 +61,8 @@ export const WordListsRequest = z.object({
   wordsPerPuzzle: z.number().int().min(8).max(Math.min(30, LIMITS.maxWordsPerPuzzle)).default(16),
   maxLetters: z.number().int().min(5).max(15).default(12),
   level,
+  /** Language of the puzzle words only (titles, themes and clues stay English). */
+  wordsLanguage: z.enum(["en", "es"]).default("en"),
 });
 export type WordListsRequest = z.infer<typeof WordListsRequest>;
 
@@ -81,6 +83,8 @@ export const CrosswordWordsRequest = z.object({
   /** Candidate answers per puzzle (the layout engine may leave a few out). */
   wordsPerPuzzle: z.number().int().min(10).max(LIMITS.maxCluesPerCrossword).default(20),
   level,
+  /** Language of the crossword answers only (clues, titles and themes stay English). */
+  wordsLanguage: z.enum(["en", "es"]).default("en"),
 });
 export type CrosswordWordsRequest = z.infer<typeof CrosswordWordsRequest>;
 

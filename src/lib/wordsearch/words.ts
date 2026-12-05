@@ -1,6 +1,7 @@
 import { gridForm } from "./engine";
 import { tidySpaces } from "../text";
 import { LIMITS } from "../limits";
+import { spanishDisplay, validWordRegex, type WordsLang } from "../wordsLang";
 
 /**
  * Same rule for typed words and CSV uploads: letters, digits, Ñ/ñ, hyphens and
@@ -20,9 +21,13 @@ export interface ParseResult {
   limitReached: boolean;
 }
 
-/** Tidy one entry: trim, collapse repeated spaces, uppercase. */
-export function normalizeEntry(raw: string): string {
-  return tidySpaces(raw).toUpperCase();
+/**
+ * Tidy one entry: trim, collapse repeated spaces, uppercase. Spanish keeps á é í ó ú ü ñ in the list form
+ * (the grid form, gridForm, takes the accents off and keeps Ñ).
+ */
+export function normalizeEntry(raw: string, lang: WordsLang = "en"): string {
+  const s = tidySpaces(raw).normalize("NFC");
+  return lang === "es" ? spanishDisplay(s) : s.toUpperCase();
 }
 
 /**
@@ -44,15 +49,20 @@ export function parseWords(
   tokens: string[],
   existing: string[],
   maxLength: number,
-  maxWords: number = MAX_WORDS
+  maxWords: number = MAX_WORDS,
+  lang: WordsLang = "en"
 ): ParseResult {
   const res: ParseResult = { added: [], errors: [], skipped: [], rejected: [], limitReached: false };
   const seen = new Set(existing.map(gridForm));
   for (const raw of tokens) {
-    const word = normalizeEntry(raw);
+    const word = normalizeEntry(raw, lang);
     if (!word) continue;
-    if (!VALID_WORD_REGEX.test(word)) {
-      res.errors.push(`Word "${raw}" contains invalid characters. Use only letters, numbers, Ñ, spaces and hyphens.`);
+    if (!validWordRegex(lang).test(word)) {
+      res.errors.push(
+        lang === "es"
+          ? `Word "${raw}" contains invalid characters. Use only letters (accents and Ñ are fine), numbers, spaces and hyphens.`
+          : `Word "${raw}" contains invalid characters. Use only letters, numbers, Ñ, spaces and hyphens.`
+      );
       res.rejected.push(raw);
       continue;
     }

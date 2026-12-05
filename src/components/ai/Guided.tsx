@@ -4,12 +4,16 @@
  * components 417-10448, build note 422:14258): one question per step, 1 Choose a theme, 2 Who is it for?,
  * 3 What should Booktol write? Finished steps fold into a summary with Edit. One 720px column; the
  * puzzle maker's 6-step bar, tool header and the credits side panel are hidden on these screens.
+ *
+ * Word search and crossword add a first step, "Words language" (page 444-2: 444:62 / 444:161 and 444:478 / 444:570):
+ * four steps, with a "Words · Spanish" summary row on the later ones. Sudoku has no words, so it stays at three.
  */
 import React, { useEffect, useRef, useState } from "react";
 import { TbAlertTriangle, TbCheck, TbChevronDown, TbChevronUp, TbCircleCheck, TbGauge, TbInfoCircle, TbLoader2, TbTrendingDown } from "react-icons/tb";
 import type { OppTool } from "@/lib/ai/opportunities/themes";
 import { AUDIENCES, Audience, AiUsage, fetchThemeCheck, shortDay, TONES, Tone, useOpportunities, type ThemeCheckResult, type TrendingChip } from "./api";
 import { Check, TRENDING_NOTE, TrendTag } from "./parts";
+import { WORDS_LANGS, WORDS_LANG_LABEL, type WordsLang } from "@/lib/wordsLang";
 
 /** Build note §4: four categories, four ideas each (sample set, same for every tool). */
 export const IDEAS: { title: string; items: string[] }[] = [
@@ -23,7 +27,8 @@ const CHECK_DEBOUNCE_MS = 600;
 
 export type ThemeFrom = "trend" | "idea" | "own" | null;
 export interface GuidedState {
-  step: 1 | 2 | 3;
+  /** 1-based position in the steps for this tool: with the words-language step it is 1 language, 2 theme, 3 reader, 4 write. */
+  step: 1 | 2 | 3 | 4;
   theme: string;
   /** Where the theme came from: a trending row, an idea and a typed theme are one choice; the latest wins. */
   from: ThemeFrom;
@@ -73,9 +78,21 @@ interface Props {
   onCreate: () => void;
   /** Back on step 1: the puzzle maker's step 1 with the AI option. */
   onBackOut: () => void;
+  /** Words language (word search, crossword). Present = a 4-step flow that starts with "Words language". */
+  wordsLang?: WordsLangControl;
 }
 
-export function GuidedPrompt({ tool, name, g, set, writes, mix, mixHeading = true, usage, canCreate, onCreate, onBackOut }: Props) {
+export interface WordsLangControl {
+  value: WordsLang;
+  /** Someone has chosen (here or with the Words toggle); until then step 1 has nothing selected and Continue is off. */
+  explicit: boolean;
+  set: (l: WordsLang) => void;
+}
+
+type StepKind = "lang" | "theme" | "reader" | "write";
+export const guidedSteps = (withLang: boolean): StepKind[] => (withLang ? ["lang", "theme", "reader", "write"] : ["theme", "reader", "write"]);
+
+export function GuidedPrompt({ tool, name, g, set, writes, mix, mixHeading = true, usage, canCreate, onCreate, onBackOut, wordsLang }: Props) {
   useEffect(() => {
     document.body.classList.add("ai-guided-on");
     return () => document.body.classList.remove("ai-guided-on");
@@ -85,28 +102,34 @@ export function GuidedPrompt({ tool, name, g, set, writes, mix, mixHeading = tru
     set({ step });
     requestAnimationFrame(() => top.current?.scrollIntoView?.({ block: "nearest" }));
   };
-  const chosen = themeChosen(g);
+  const steps = guidedSteps(!!wordsLang);
+  const total = steps.length;
+  const cur = steps[Math.min(g.step, total) - 1];
+  const at = (k: StepKind) => steps.indexOf(k) + 1;
+  const canContinue = cur === "lang" ? !!wordsLang?.explicit : cur === "theme" ? themeChosen(g) : true;
   const readerValue = [g.reader.trim() || audienceLabel(g.audience), toneLabel(g.tone)].join(" · ");
   return (
-    <div className="ai-guided" ref={top} data-testid="ai-guided" data-step={g.step}>
+    <div className={`ai-guided${wordsLang ? " has-lang" : ""}`} ref={top} data-testid="ai-guided" data-step={g.step} data-steps={total}>
       <div className="ai-g-intro">
         <p className="ai-g-eyebrow">{name} · Create with AI</p>
         <h2 className="ai-g-title">Plan your {name.toLowerCase()} book</h2>
-        <p className="ai-g-lead">Three short questions. Nothing goes into your book until you check it.</p>
+        <p className="ai-g-lead">{total === 4 ? "Four" : "Three"} short questions. Nothing goes into your book until you check it.</p>
       </div>
-      {g.step > 1 && <StepSummary label="Theme" value={g.theme.trim()} onEdit={() => go(1)} testId="ai-summary-theme" />}
-      {g.step > 2 && <StepSummary label="Reader" value={readerValue} onEdit={() => go(2)} testId="ai-summary-reader" />}
+      {wordsLang && g.step > at("lang") && <StepSummary label="Words" value={WORDS_LANG_LABEL[wordsLang.value]} onEdit={() => go(at("lang") as GuidedState["step"])} testId="ai-summary-words" />}
+      {g.step > at("theme") && <StepSummary label="Theme" value={g.theme.trim()} onEdit={() => go(at("theme") as GuidedState["step"])} testId="ai-summary-theme" />}
+      {g.step > at("reader") && <StepSummary label="Reader" value={readerValue} onEdit={() => go(at("reader") as GuidedState["step"])} testId="ai-summary-reader" />}
       <section className="ai-g-card" aria-labelledby="ai-g-step-title">
-        {g.step === 1 && <StepTheme tool={tool} g={g} set={set} />}
-        {g.step === 2 && <StepReader g={g} set={set} />}
-        {g.step === 3 && <StepWrite writes={writes} mix={mix} mixHeading={mixHeading} usage={usage} />}
+        {cur === "lang" && wordsLang && <StepLanguage lang={wordsLang} step={g.step} total={total} />}
+        {cur === "theme" && <StepTheme tool={tool} g={g} set={set} step={g.step} total={total} trendLabel={wordsLang ? "Trending now" : "Trending on Amazon"} />}
+        {cur === "reader" && <StepReader g={g} set={set} step={g.step} total={total} />}
+        {cur === "write" && <StepWrite writes={writes} mix={mix} mixHeading={mixHeading} usage={usage} step={g.step} total={total} />}
         <div className="ai-g-actions">
-          <button type="button" className="ai-g-btn outlined" onClick={() => (g.step === 1 ? onBackOut() : go((g.step - 1) as 1 | 2))} data-testid="ai-g-back">
+          <button type="button" className="ai-g-btn outlined" onClick={() => (g.step === 1 ? onBackOut() : go((g.step - 1) as GuidedState["step"]))} data-testid="ai-g-back">
             Back
           </button>
           <span className="ai-g-spacer" />
-          {g.step < 3 ? (
-            <button type="button" className="ai-g-btn contained" disabled={g.step === 1 && !chosen} onClick={() => go((g.step + 1) as 2 | 3)} data-testid="ai-g-continue">
+          {g.step < total ? (
+            <button type="button" className="ai-g-btn contained" disabled={!canContinue} onClick={() => go((g.step + 1) as GuidedState["step"])} data-testid="ai-g-continue">
               Continue
             </button>
           ) : (
@@ -120,16 +143,18 @@ export function GuidedPrompt({ tool, name, g, set, writes, mix, mixHeading = tru
   );
 }
 
-function StepHeader({ step, title, sub }: { step: 1 | 2 | 3; title: string; sub: string }) {
+function StepHeader({ step, total, title, sub }: { step: number; total: number; title: string; sub: string }) {
   return (
     <div className="ai-g-head">
       <div className="ai-g-progress">
         <span className="ai-g-segs" aria-hidden="true">
-          {[1, 2, 3].map((i) => (
+          {Array.from({ length: total }, (_, k) => k + 1).map((i) => (
             <span key={i} className={i <= step ? "on" : ""} />
           ))}
         </span>
-        <span className="ai-g-count">{step} of 3</span>
+        <span className="ai-g-count">
+          {step} of {total}
+        </span>
       </div>
       <h3 className="ai-g-step-title" id="ai-g-step-title">
         {title}
@@ -164,7 +189,38 @@ export function OptionPill({ label, selected, onClick, testId }: { label: string
   );
 }
 
-function StepTheme({ tool, g, set }: { tool: OppTool; g: GuidedState; set: (p: Partial<GuidedState>) => void }) {
+const LANG_TEXT: Record<WordsLang, string> = { en: "Word lists and grid answers in English.", es: "Word lists and grid answers in Spanish." };
+export const ACCENT_TIP = "In the grid, accents are left off and Ñ stays: corazón → CORAZON, niño → NIÑO. Your word list keeps the accents.";
+
+/** Step "Words language": the language of the puzzle words and grid answers only (Figma 444:62, 444:161, 444:478, 444:570). */
+function StepLanguage({ lang, step, total }: { lang: WordsLangControl; step: number; total: number }) {
+  return (
+    <>
+      <StepHeader step={step} total={total} title="Words language" sub="Pick the language for your puzzle words. Instructions and headings stay in English." />
+      <div className="ai-g-langs" role="radiogroup" aria-label="Words language">
+        {WORDS_LANGS.map((l) => {
+          const on = lang.explicit && lang.value === l;
+          return (
+            <button key={l} type="button" role="radio" aria-checked={on} className={`ai-g-lang${on ? " on" : ""}`} onClick={() => lang.set(l)} data-testid={`ai-words-${l}`}>
+              {on && <TbCircleCheck size={20} className="ai-g-lang-check" aria-hidden="true" />}
+              <span className="ai-g-lang-name">{WORDS_LANG_LABEL[l]}</span>
+              <span className="ai-g-lang-text">{LANG_TEXT[l]}</span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="ai-g-help">Only the puzzle words change. Instructions, headings and clues stay in English.</p>
+      {lang.explicit && lang.value === "es" && (
+        <p className="ai-g-info" data-testid="ai-words-accent-tip">
+          <TbInfoCircle size={16} aria-hidden="true" />
+          <span>{ACCENT_TIP}</span>
+        </p>
+      )}
+    </>
+  );
+}
+
+function StepTheme({ tool, g, set, step, total, trendLabel }: { tool: OppTool; g: GuidedState; set: (p: Partial<GuidedState>) => void; step: number; total: number; trendLabel: string }) {
   const opp = useOpportunities(tool);
   const rows: TrendingChip[] = opp?.source === "amazon" ? opp.chips.filter((c) => c.tag).slice(0, TRENDING_ROWS) : [];
   const fallback = !!opp && rows.length === 0;
@@ -178,11 +234,11 @@ function StepTheme({ tool, g, set }: { tool: OppTool; g: GuidedState; set: (p: P
   const pick = (theme: string, from: ThemeFrom) => set({ theme, from });
   return (
     <>
-      <StepHeader step={1} title="Choose a theme" sub="Pick a trending idea, browse more ideas, or type your own." />
+      <StepHeader step={step} total={total} title="Choose a theme" sub="Pick a trending idea, browse more ideas, or type your own." />
       <div className="ai-g-block" data-testid="ai-trending" aria-busy={!opp}>
         <div className="ai-trend-head">
           <p className="ai-g-label" id="ai-g-trending">
-            Trending on Amazon
+            {trendLabel}
           </p>
           <span className="ai-trend-updated">
             {updated && <>Updated {updated}</>}
@@ -313,10 +369,10 @@ function ThemeCheckLine({ tool, theme, onTry }: { tool: OppTool; theme: string; 
   );
 }
 
-function StepReader({ g, set }: { g: GuidedState; set: (p: Partial<GuidedState>) => void }) {
+function StepReader({ g, set, step, total }: { g: GuidedState; set: (p: Partial<GuidedState>) => void; step: number; total: number }) {
   return (
     <>
-      <StepHeader step={2} title="Who is it for?" sub="Booktol matches words and tone to your reader." />
+      <StepHeader step={step} total={total} title="Who is it for?" sub="Booktol matches words and tone to your reader." />
       <div className="ai-g-block tight">
         <p className="ai-g-label" id="ai-g-reader">
           Reader
@@ -345,10 +401,10 @@ function StepReader({ g, set }: { g: GuidedState; set: (p: Partial<GuidedState>)
   );
 }
 
-function StepWrite({ writes, mix, mixHeading, usage }: { writes: GuidedWrite[]; mix: React.ReactNode; mixHeading: boolean; usage: AiUsage | null }) {
+function StepWrite({ writes, mix, mixHeading, usage, step, total }: { writes: GuidedWrite[]; mix: React.ReactNode; mixHeading: boolean; usage: AiUsage | null; step: number; total: number }) {
   return (
     <>
-      <StepHeader step={3} title="What should Booktol write?" sub="Pick what AI drafts. You check every word before it goes in your book." />
+      <StepHeader step={step} total={total} title="What should Booktol write?" sub="Pick what AI drafts. You check every word before it goes in your book." />
       <fieldset className="ai-g-writes">
         <legend className="visually-hidden">What should Booktol write?</legend>
         {writes.map((w) => (

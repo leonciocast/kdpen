@@ -1,4 +1,5 @@
 "use client";
+import { useWordsLanguage } from "@/components/ui/WordsLanguage";
 import React, { useEffect, useMemo, useState } from "react";
 import { BsArrowsMove, BsEraser, BsGrid3X3, BsMagic, BsTrash } from "react-icons/bs";
 import { toast } from "react-toastify";
@@ -35,6 +36,7 @@ interface Props {
 const PAD: (DirectionKey | "free")[] = ["NW", "N", "NE", "W", "free", "E", "SW", "S", "SE"];
 
 export default function Editor({ puzzle, update, autoDirs }: Props) {
+  const { lang } = useWordsLanguage("word-search");
   // The editor is keyed by puzzle id, so this runs once per puzzle.
   const [selected, setSelected] = useState<string | null>(() => puzzle.words.find((w) => !puzzle.placements.some((p) => p.word === w)) ?? null);
   const [dirMode, setDirMode] = useState<DirMode>("E");
@@ -163,7 +165,7 @@ export default function Editor({ puzzle, update, autoDirs }: Props) {
 
   const autoRest = () => {
     if (!autoDirs.length) return toast.error("Choose at least one direction in step 2 first.");
-    const res = autoPlace(ga, puzzle.placements, remaining, autoDirs, mulberry32(randomSeed()));
+    const res = autoPlace(ga, puzzle.placements, remaining, autoDirs, mulberry32(randomSeed()), { lang });
     update((p) => ({ ...p, placements: [...p.placements, ...res.placements], unplaced: res.unplaced, grid: null }));
     setSelected(null);
     if (res.unplaced.length) toast.warning(`Couldn't fit: ${res.unplaced.join(", ")}. Try moving a word, a bigger grid, or more directions.`, { autoClose: 7000 });
@@ -172,7 +174,7 @@ export default function Editor({ puzzle, update, autoDirs }: Props) {
 
   const fill = () => {
     if (!puzzle.placements.length) return toast.error("Place at least one word first.");
-    const res = fillGrid(ga, puzzle.placements, mulberry32(randomSeed()));
+    const res = fillGrid(ga, puzzle.placements, mulberry32(randomSeed()), 300, "none", lang);
     update((p) => ({ ...p, grid: res.grid, unplaced: remaining, warnings: [...containedWordWarnings(p.placements.map((x) => x.word)), ...res.warnings] }));
     setSelected(null);
     if (remaining.length) toast.warning(`Left out of this puzzle: ${remaining.join(", ")}.`, { autoClose: 6000 });
