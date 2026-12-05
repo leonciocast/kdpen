@@ -1,0 +1,184 @@
+{
+  "version": 1,
+  "asOf": "2026-12-05",
+  "generatedAt": "2026-12-05T19:11:26.974Z",
+  "source": "amazon-bestsellers",
+  "window": {
+    "from": "2026-11-29",
+    "to": "2026-12-05",
+    "days": 7
+  },
+  "types": {
+    "word-search": [
+      {
+        "theme": "Murder mystery",
+        "tag": "High demand",
+        "score": 3,
+        "evidence": {
+          "titles": 8,
+          "bestRank": 1,
+          "medianReviews": 158,
+          "newReleases": 7,
+          "daysOnList": 7,
+          "searched": true,
+          "demand": 1,
+          "openness": 0.883
+        }
+      },
+      {
+        "theme": "Christmas",
+        "tag": "High demand",
+        "score": 3,
+        "evidence": {
+          "titles": 7,
+          "bestRank": 5,
+          "medianReviews": 220,
+          "newReleases": 5,
+          "daysOnList": 7,
+          "searched": false,
+          "demand": 0.744,
+          "openness": 0.767
+        }
+      },
+      {
+        "theme": "Cozy winter",
+        "tag": "High demand",
+        "score": 3,
+        "evidence": {
+          "titles": 5,
+          "bestRank": 5,
+          "medianReviews": 260,
+          "newReleases": 5,
+          "daysOnList": 7,
+          "searched": true,
+          "demand": 0.674,
+          "openness": 0.72
+        }
+      },
+      {
+        "theme": "Calm and mindful",
+        "tag": "High demand",
+        "score": 2,
+        "evidence": {
+          "titles": 6,
+          "bestRank": 9,
+          "medianReviews": 879,
+          "newReleases": 1,
+          "daysOnList": 7,
+          "searched": false,
+          "demand": 0.429,
+          "openness": 0.383
+        }
+      },
+      {
+        "theme": "Bible and faith",
+        "tag": "High demand",
+        "score": 2,
+        "evidence": {
+          "titles": 6,
+          "bestRank": 2,
+          "medianReviews": 1022,
+          "newReleases": 0,
+          "daysOnList": 7,
+          "searched": false,
+          "demand": 0.453,
+          "openness": 0.35
+        }
+      },
+      {
+        "theme": "Classic movies",
+        "tag": "Low competition",
+        "score": 1,
+        "evidence": {
+          "titles": 1,
+          "bestRank": 69,
+          "medianReviews": 179,
+          "newReleases": 0,
+          "daysOnList": 4,
+          "searched": false,
+          "demand": 0.035,
+          "openness": 0.7
+        }
+      }
+    ],
+    "crossword": [
+      {
+        "theme": "Nostalgia",
+        "tag": "High demand",
+        "score": 3,
+        "evidence": {
+          "titles": 4,
+          "bestRank": 5,
+          "medianReviews": 614,
+          "newReleases": 3,
+          "daysOnList": 7,
+          "searched": true,
+          "demand": 1,
+          "openness": 0.475
+        }
+      },
+      {
+        "theme": "Bible and faith",
+        "tag": "Low competition",
+        "score": 2,
+        "evidence": {
+          "titles": 1,
+          "bestRank": 16,
+          "medianReviews": 52,
+          "newReleases": 1,
+          "daysOnList": 5,
+          "searched": false,
+          "demand": 0.171,
+          "openness": 0.85
+        }
+      },
+      {
+        "theme": "Rock and pop music",
+        "tag": "High demand",
+        "score": 1,
+        "evidence": {
+          "titles": 2,
+          "bestRank": 5,
+          "medianReviews": 614,
+          "newReleases": 0,
+          "daysOnList": 7,
+          "searched": false,
+          "demand": 0.506,
+          "openness": 0
+        }
+      }
+    ],
+    "sudoku": [
+      {
+        "theme": "Travel",
+        "tag": "High demand",
+        "score": 3,
+        "evidence": {
+          "titles": 6,
+          "bestRank": 5,
+          "medianReviews": 293,
+          "newReleases": 0,
+          "daysOnList": 7,
+          "searched": true,
+          "demand": 1,
+          "openness": 0.42
+        }
+      },
+      {
+        "theme": "Murder mystery",
+        "tag": "High demand",
+        "score": 3,
+        "evidence": {
+          "titles": 4,
+          "bestRank": 1,
+          "medianReviews": 642,
+          "newReleases": 0,
+          "daysOnList": 7,
+          "searched": false,
+          "demand": 0.842,
+          "openness": 0.35
+        }
+      }
+    ]
+  }
+}

@@ -154,7 +154,7 @@ export function useSudokuAi({ flow, mixLabel, puzzleCount, difficulty }: { flow:
               },
               body: (
                 <AiLayout side={side}>
-                  <ThemeField value={theme} onChange={setTheme} placeholder="Calm puzzles for travel" helper="A mood, a gift idea, a season or a hobby." />
+                  <ThemeField tool="sudoku" value={theme} onChange={setTheme} placeholder="Calm puzzles for travel" helper="A mood, a gift idea, a season or a hobby." />
                   <div className="ai-row2">
                     <SelectField id="ai-audience" label="Audience or age" value={audience} options={AUDIENCES} onChange={setAudience} />
                     <SelectField id="ai-tone" label="Tone" value={tone} options={TONES} onChange={setTone} />

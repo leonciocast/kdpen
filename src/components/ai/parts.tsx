@@ -7,7 +7,8 @@
  */
 import React, { useEffect, useRef } from "react";
 import { TbCheck, TbChevronDown, TbChevronRight, TbCircleCheck, TbInfoCircle, TbLoader2, TbMinus, TbPlus, TbRefresh, TbSparkles, TbWriting, TbX } from "react-icons/tb";
-import { AiUsage, PRICING_URL, THEME_CHIPS } from "./api";
+import { AiUsage, PRICING_URL, shortDay, THEME_CHIPS, useOpportunities } from "./api";
+import type { OppTool } from "@/lib/ai/opportunities/themes";
 
 export const SparklesIcon = ({ size = 18 }: { size?: number }) => <TbSparkles className="ai-ico ai-sparkles" size={size} aria-hidden="true" />;
 
@@ -60,31 +61,83 @@ export function AiLayout({ side, children, gap = "form" }: { side: React.ReactNo
   );
 }
 
-export function ThemeField({ value, onChange, placeholder, helper, id = "ai-theme" }: { value: string; onChange: (v: string) => void; placeholder: string; helper: string; id?: string }) {
+/**
+ * "What is your book about?" (Figma 403-7830 / 403-8021, components 400-7805): the label, then
+ * Trending on Amazon (header with Updated date and info tooltip, then tag chips), then the evergreen
+ * Suggested themes, then the input and its helper. Loading shows skeleton chips (403:9362); missing or
+ * stale data keeps the evergreen chips with a quiet line (403:9749). Never an error on screen.
+ */
+export function ThemeField({ value, onChange, placeholder, helper, id = "ai-theme", tool }: { value: string; onChange: (v: string) => void; placeholder: string; helper: string; id?: string; tool?: OppTool }) {
+  const opp = useOpportunities(tool);
+  const trending = opp?.source === "amazon" ? opp.chips : [];
+  const updated = opp?.source === "amazon" ? shortDay(opp.updated) : null;
   return (
-    <div className="ai-field">
-      <div className="ai-field ai-field-tight">
-        <label htmlFor={id} className="ai-label">
-          What is your book about?
-        </label>
-        <input id={id} className="form-control ai-input" maxLength={120} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} autoFocus data-testid="ai-theme-input" />
-        <p className="ai-helper">{helper}</p>
-      </div>
-      <div className="ai-field ai-field-tight">
-        <p className="ai-suggest-label" id={`${id}-chips`}>
-          Suggested themes
-        </p>
-        <div className="ai-chips" role="group" aria-labelledby={`${id}-chips`}>
-          {THEME_CHIPS.map((c) => (
-            <button key={c} type="button" className={`ai-chip${value === c ? " on" : ""}`} onClick={() => onChange(c)} aria-pressed={value === c}>
-              {c}
-            </button>
-          ))}
+    <div className="ai-field ai-field-tight">
+      <label htmlFor={id} className="ai-label">
+        What is your book about?
+      </label>
+      <div className="ai-chip-groups">
+        {tool && (
+          <div className="ai-chip-group" data-testid="ai-trending" aria-busy={!opp}>
+            <div className="ai-trend-head">
+              <p className="ai-suggest-label" id={`${id}-trending`}>
+                Trending on Amazon
+              </p>
+              {opp && trending.length > 0 && (
+                <span className="ai-trend-updated">
+                  {updated && <>Updated {updated}</>}
+                  <span className="ai-trend-info" tabIndex={0} role="button" aria-label="About trending themes" aria-describedby={`${id}-trend-tip`}>
+                    <TbInfoCircle size={14} aria-hidden="true" />
+                    <span className="ai-trend-tip" role="tooltip" id={`${id}-trend-tip`}>
+                      {TRENDING_NOTE}
+                    </span>
+                  </span>
+                </span>
+              )}
+            </div>
+            {!opp ? (
+              <div className="ai-chips" aria-hidden="true" data-testid="ai-trending-skeleton">
+                {[120, 96, 132, 104, 88, 116].map((w, i) => (
+                  <span key={i} className="ai-trend-skel" style={{ width: w }} />
+                ))}
+              </div>
+            ) : trending.length > 0 ? (
+              <div className="ai-chips" role="group" aria-labelledby={`${id}-trending`}>
+                {trending.map((c) => (
+                  <button key={c.theme} type="button" className={`ai-trend-chip${value === c.theme ? " on" : ""}`} onClick={() => onChange(c.theme)} aria-pressed={value === c.theme} data-testid="ai-trending-chip">
+                    {c.theme}
+                    {c.tag && <span className={`ai-trend-tag ${c.tag === "High demand" ? "demand" : "open"}`}>{c.tag}</span>}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="ai-trend-none" data-testid="ai-trending-fallback">
+                Trending themes aren&apos;t available right now.
+              </p>
+            )}
+          </div>
+        )}
+        <div className="ai-chip-group">
+          <p className="ai-suggest-label" id={`${id}-chips`}>
+            Suggested themes
+          </p>
+          <div className="ai-chips" role="group" aria-labelledby={`${id}-chips`}>
+            {(opp?.evergreen ?? THEME_CHIPS).map((t) => (
+              <button key={t} type="button" className={`ai-chip${value === t ? " on" : ""}`} onClick={() => onChange(t)} aria-pressed={value === t} data-testid="ai-theme-chip">
+                {t}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
+      <input id={id} className="form-control ai-input" maxLength={120} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} autoFocus data-testid="ai-theme-input" />
+      <p className="ai-helper">{helper}</p>
     </div>
   );
 }
+
+/** Tooltip copy. Says what the data is: Booktol's daily read of Amazon's bestseller and new-release lists. */
+export const TRENDING_NOTE = "Based on Booktol's daily read of Amazon bestseller lists.";
 
 export function SelectField<T extends string>({ id, label, value, options, onChange, helper }: { id: string; label: string; value: T; options: readonly { value: T; label: string }[]; onChange: (v: T) => void; helper?: string }) {
   return (
