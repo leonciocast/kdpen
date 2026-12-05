@@ -47,8 +47,10 @@ export function parseFeed(raw: unknown): ValidFeed | null {
 }
 
 let cache: { at: number; ttl: number; feed: ValidFeed | null } | null = null;
+let inflight: Promise<ValidFeed | null> | null = null;
 export const clearFeedCache = () => {
   cache = null;
+  inflight = null;
 };
 
 async function readSource(): Promise<ValidFeed | null> {
@@ -66,9 +68,17 @@ async function readSource(): Promise<ValidFeed | null> {
 
 export async function loadFeed(now = Date.now()): Promise<ValidFeed | null> {
   if (cache && now - cache.at < cache.ttl) return cache.feed;
-  const fresh = await readSource();
-  cache = { at: now, ttl: fresh ? REFRESH : RETRY_AFTER_FAIL, feed: fresh ?? cache?.feed ?? null };
-  return cache.feed;
+  if (inflight) return inflight;
+  inflight = (async () => {
+    const fresh = await readSource();
+    cache = { at: now, ttl: fresh ? REFRESH : RETRY_AFTER_FAIL, feed: fresh ?? cache?.feed ?? null };
+    return cache.feed;
+  })();
+  try {
+    return await inflight;
+  } finally {
+    inflight = null;
+  }
 }
 
 export interface OpportunityChip {
@@ -84,13 +94,15 @@ export interface OpportunityChip {
  * names no number, so it stays true while the counts move.
  */
 export function reasonFor(tag: OppTag, e: Evidence = {}): string {
-  const searched = (e.topSearchTermRank ?? 0) > 0 || (e.monthlySearches ?? 0) > 0 || (e.suggestions ?? 0) >= 5;
+  const volume = (e.topSearchTermRank ?? 0) > 0 || (e.monthlySearches ?? 0) > 0;
+  const searched = volume || (e.suggestions ?? 0) >= 5;
   const fewReviews = (e.shareUnder300 ?? 0) >= 0.6;
   const topSelling = (e.bestRank ?? Infinity) <= 10;
   if (tag === "Rising") return (e.newReleases ?? 0) >= 3 ? "New books climbing fast" : "Climbing the daily lists";
   if (tag === "Low competition") return searched ? "Steady searches, few books" : fewReviews ? "Selling well, few reviews" : "Room for new books";
   if (topSelling && fewReviews) return "Top-selling, few reviews";
-  if (searched) return "Searched a lot right now";
+  // Autocomplete suggestions are not measured search volume; only Booktol volume or a Top Search Term.
+  if (volume) return "Searched a lot right now";
   if ((e.daysOnList ?? 0) >= 6) return "On the lists all week";
   return "Many books selling well";
 }

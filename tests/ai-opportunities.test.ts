@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EVERGREEN_THEMES } from "@/lib/ai/opportunities/themes";
 import { ageDays, clearFeedCache, loadFeed, parseFeed, pickChips } from "@/lib/ai/opportunities/feed";
-import { readOpportunities, shortDay } from "@/components/ai/api";
+import { clearOppCache, fetchOpportunities, readOpportunities, shortDay } from "@/components/ai/api";
 
 const NAMES = ["Murder mystery", "Christmas", "Cozy winter", "Calm and mindful", "Bible and faith", "Classic movies", "Nostalgia", "Travel", "Halloween"];
 /** The shape keywords-api GET /internal/opportunities answers with. */
@@ -92,9 +92,25 @@ describe("loading the scanner feed (cached, never failing)", () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("fetch failed"); }));
     expect(await loadFeed(NOW)).toBeNull();
   });
+  it("concurrent reads share one in-flight request", async () => {
+    vi.stubEnv("OPPORTUNITIES_FEED_URL", "http://127.0.0.1:8020/api/v1/internal/opportunities");
+    const f = vi.fn(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+      return Response.json(feedOf("2026-12-05", 6));
+    });
+    vi.stubGlobal("fetch", f);
+    const [a, b] = await Promise.all([loadFeed(NOW), loadFeed(NOW)]);
+    expect(a?.asOf).toBe("2026-12-05");
+    expect(b?.asOf).toBe("2026-12-05");
+    expect(f).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("the browser side", () => {
+  afterEach(() => {
+    clearOppCache();
+    vi.unstubAllGlobals();
+  });
   it("keeps only well-formed answers", () => {
     expect(readOpportunities({ source: "amazon", updated: "2026-12-05", chips: [{ theme: "Christmas", tag: "Rising" }], evergreen: ["Space"] })).toMatchObject({ source: "amazon", chips: [{ theme: "Christmas", tag: "Rising" }] });
     expect(readOpportunities({ error: "x" })).toEqual({ source: "evergreen", updated: null, chips: [], evergreen: EVERGREEN_THEMES });
@@ -103,6 +119,30 @@ describe("the browser side", () => {
   it("formats the snapshot day without a time zone shift", () => {
     expect(shortDay("2026-12-05")).toBe("Dec 5");
     expect(shortDay("bad")).toBeNull();
+  });
+  it("does not cache a failed feed, shares in-flight reads, and retries", async () => {
+    const amazon = { source: "amazon", updated: "2026-12-05", chips: [{ theme: "Christmas", tag: "Rising" }], evergreen: ["Space"] };
+    const f = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("no", { status: 502 }))
+      .mockResolvedValueOnce(Response.json(amazon))
+      .mockResolvedValueOnce(Response.json(amazon));
+    vi.stubGlobal("fetch", f);
+    expect((await fetchOpportunities("word-search")).source).toBe("evergreen");
+    expect(f).toHaveBeenCalledTimes(1);
+    expect((await fetchOpportunities("word-search")).source).toBe("amazon"); // failure was not cached
+    expect((await fetchOpportunities("word-search")).source).toBe("amazon");
+    expect(f).toHaveBeenCalledTimes(2); // the successful answer is cached
+    const g = vi.fn(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+      return Response.json(amazon);
+    });
+    clearOppCache();
+    vi.stubGlobal("fetch", g);
+    const [a, b] = await Promise.all([fetchOpportunities("crossword"), fetchOpportunities("crossword")]);
+    expect(a.source).toBe("amazon");
+    expect(b.source).toBe("amazon");
+    expect(g).toHaveBeenCalledTimes(1);
   });
 });
 

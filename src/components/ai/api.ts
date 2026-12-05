@@ -137,6 +137,12 @@ export interface Opportunities {
 }
 const EVERGREEN_ONLY: Opportunities = { source: "evergreen", updated: null, chips: [], evergreen: EVERGREEN_THEMES };
 const oppCache = new Map<OppTool, Opportunities>();
+const oppInflight = new Map<OppTool, Promise<{ ok: boolean; value: Opportunities }>>();
+const FAIL_RETRY_MS = 15_000;
+export const clearOppCache = () => {
+  oppCache.clear();
+  oppInflight.clear();
+};
 
 /** Keeps only well-formed answers; anything else is the evergreen set (never an error on screen). */
 export function readOpportunities(j: unknown): Opportunities {
@@ -155,31 +161,55 @@ export function readOpportunities(j: unknown): Opportunities {
   return { source: "amazon", updated: typeof o.updated === "string" ? o.updated : null, chips, evergreen, check };
 }
 
-export async function fetchOpportunities(tool: OppTool): Promise<Opportunities> {
+async function loadOpportunities(tool: OppTool): Promise<{ ok: boolean; value: Opportunities }> {
+  const have = oppInflight.get(tool);
+  if (have) return have;
+  const p = (async () => {
+    try {
+      const r = await fetch(`/api/ai/opportunities?type=${tool}`);
+      if (!r.ok) return { ok: false, value: EVERGREEN_ONLY };
+      return { ok: true, value: readOpportunities(await r.json()) };
+    } catch {
+      return { ok: false, value: EVERGREEN_ONLY };
+    }
+  })();
+  oppInflight.set(tool, p);
   try {
-    const r = await fetch(`/api/ai/opportunities?type=${tool}`);
-    if (!r.ok) return EVERGREEN_ONLY;
-    return readOpportunities(await r.json());
-  } catch {
-    return EVERGREEN_ONLY;
+    return await p;
+  } finally {
+    oppInflight.delete(tool);
   }
+}
+
+export async function fetchOpportunities(tool: OppTool): Promise<Opportunities> {
+  const hit = oppCache.get(tool);
+  if (hit) return hit;
+  const r = await loadOpportunities(tool);
+  if (r.ok) oppCache.set(tool, r.value);
+  return r.value;
 }
 
 /** Trending on Amazon chips for one tool; null while loading (at most ~2 s, then evergreen). */
 export function useOpportunities(tool: OppTool | undefined): Opportunities | null {
   const [o, setO] = useState<Opportunities | null>(tool ? (oppCache.get(tool) ?? null) : EVERGREEN_ONLY);
   useEffect(() => {
-    // Initial state already holds a cached answer; a prompt's tool never changes.
     if (!tool || oppCache.has(tool)) return;
     let live = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const slow = setTimeout(() => live && setO((cur) => cur ?? EVERGREEN_ONLY), 2000);
-    fetchOpportunities(tool).then((v) => {
-      oppCache.set(tool, v);
-      if (live) setO(v);
-    });
+    const run = (attempt = 0) => {
+      loadOpportunities(tool).then((r) => {
+        if (r.ok) oppCache.set(tool, r.value);
+        if (live) setO(r.value);
+        // A failed read must not stick for the life of the tab: retry quietly, still showing evergreen.
+        if (!r.ok && live && attempt < 4) retry = setTimeout(() => run(attempt + 1), FAIL_RETRY_MS * (attempt + 1));
+      });
+    };
+    run();
     return () => {
       live = false;
       clearTimeout(slow);
+      if (retry) clearTimeout(retry);
     };
   }, [tool]);
   return o;
