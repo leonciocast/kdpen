@@ -230,7 +230,7 @@ export function useListAi({ tool, flow, wordsPerPuzzle, maxLetters, keep, onLeve
               },
               body: (
                 <AiLayout side={side}>
-                  <ThemeField value={theme} onChange={setTheme} placeholder="Ocean animals for kids" helper="A theme, a season, a hobby or a place." />
+                  <ThemeField tool={tool} value={theme} onChange={setTheme} placeholder="Ocean animals for kids" helper="A theme, a season, a hobby or a place." />
                   <div className="ai-row2">
                     <SelectField id="ai-audience" label="Audience or age" value={audience} options={AUDIENCES} onChange={setAudience} />
                     <SelectField

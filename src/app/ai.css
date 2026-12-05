@@ -46,6 +46,37 @@
 .ai-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .ai-chip { height: 24px; padding: 2px 8px; border: 0; border-radius: 4px; background: var(--bt-primary-light); color: var(--bt-primary); font-size: 12px; font-weight: 600; line-height: 1.4; cursor: pointer; }
 .ai-chip:hover, .ai-chip.on { background: #dde7ff; color: var(--bt-primary-dark); }
+/* Trending on Amazon (PM/AI/TrendChip, TrendingHeader, TrendTooltip, TrendChipSkeleton) — chips sit between the label and the input */
+.ai-chip-groups { display: flex; flex-direction: column; gap: 12px; margin: 0 0 4px; }
+.ai-chip-group { display: flex; flex-direction: column; gap: 8px; }
+.ai-trend-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ai-trend-updated { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 1.4; color: var(--bt-grey-400); }
+.ai-trend-info { position: relative; display: inline-flex; color: var(--bt-grey-500); cursor: help; outline: none; border-radius: 50%; }
+.ai-trend-info:focus-visible { box-shadow: 0 0 0 2px var(--bt-primary-light); }
+.ai-trend-tip { position: absolute; right: -8px; top: calc(100% + 8px); z-index: 20; width: 280px; max-width: calc(100vw - 32px); box-sizing: border-box; padding: 8px 12px; border-radius: 8px; background: #2a3547; box-shadow: 0 4px 6px rgba(42, 53, 71, 0.18); color: #fff; font-size: 12px; line-height: 18px; font-weight: 400; opacity: 0; visibility: hidden; transition: opacity 0.12s; pointer-events: none; }
+.ai-trend-info:hover .ai-trend-tip, .ai-trend-info:focus .ai-trend-tip { opacity: 1; visibility: visible; }
+.ai-trend-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; padding: 3px 4px 3px 8px; border: 1px solid var(--bt-grey-200); border-radius: 4px; background: #fff; color: var(--bt-text); font-size: 12px; font-weight: 500; line-height: 1.4; cursor: pointer; text-align: left; }
+.ai-trend-chip:hover { border-color: #b9ccff; background: #f5f8ff; }
+.ai-trend-chip.on { border-color: var(--bt-primary); background: var(--bt-primary-light); color: var(--bt-primary); }
+.ai-trend-chip:focus-visible { outline: 2px solid var(--bt-primary); outline-offset: 1px; }
+.ai-trend-tag { padding: 1px 6px; border-radius: 3px; font-size: 10px; font-weight: 500; line-height: 1.5; white-space: nowrap; }
+.ai-trend-tag.demand { color: #8a5200; background: #fef5e5; }
+.ai-trend-tag.open { color: #0b6b58; background: #e6fffa; }
+.ai-trend-tag.rising { color: #0b6a99; background: #e8f7ff; display: inline-flex; align-items: center; gap: 2px; }
+.ai-trend-icon { flex: none; color: #0b6a99; }
+.ai-trend-skel { display: inline-block; height: 28px; border-radius: 4px; background: linear-gradient(90deg, #eef1f6 25%, #f6f8fb 50%, #eef1f6 75%); background-size: 200% 100%; animation: ai-skel 1.4s ease-in-out infinite; }
+@keyframes ai-skel { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .ai-trend-skel { animation: none; } }
+.ai-trend-tag.neutral { color: var(--bt-grey-500); background: #f2f4f7; }
+/* DRAFT on-demand theme check (needs a Designer frame): under the helper line, existing tag/chip styles */
+.ai-themecheck { display: flex; flex-direction: column; align-items: flex-start; align-self: stretch; gap: 8px; margin-top: 8px; text-align: left; }
+.ai-themecheck-link { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--bt-primary); font-size: 12px; font-weight: 600; line-height: 1.4; cursor: pointer; }
+.ai-themecheck-link:hover { text-decoration: underline; }
+.ai-themecheck-link:disabled { color: var(--bt-grey-400); cursor: default; text-decoration: none; }
+.ai-themecheck-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px; }
+.ai-themecheck-title { font-size: 12px; line-height: 1.4; color: var(--bt-grey-500); }
+.ai-themecheck-note { font-size: 12px; line-height: 1.4; color: var(--bt-grey-400); margin: 0; }
+.ai-trend-none { font-size: 12px; line-height: 1.4; color: var(--bt-grey-400); margin: 0; }
 
 /* PM/NumberStepper */
 .ai-stepper { display: inline-flex; align-items: stretch; border: 1px solid var(--bt-grey-300); border-radius: 7px; overflow: hidden; background: #fff; align-self: flex-start; }
