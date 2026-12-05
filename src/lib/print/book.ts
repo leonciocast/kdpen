@@ -5,6 +5,7 @@
  */
 import { jsPDF } from "jspdf";
 import { FrontMatter, copyrightDetails, resolveNotice } from "./frontMatter";
+import { bookCopy, localizeFrontMatter, localizeThankYou, type BookLang, type BookTool } from "../bookCopy";
 import { PT, PageSpec, TrimKey, contentBox, makePageSpec } from "./kdp";
 import { FontData, familiesFor, registerFonts } from "./fonts";
 import { PRINT_MIN_LINE_PT, Box, Look, drawHeader, drawIcon, drawPageNumber, drawPattern, panel, paint, patternArea, poly, resolveLook } from "../design/paint";
@@ -98,6 +99,10 @@ export interface RenderBookOptions {
    * must already have built `content` from the arranged items.
    */
   slots?: Slot[];
+  /** Language of everything printed in the book. The app UI stays English. */
+  lang?: BookLang;
+  /** Used to swap stock titles when the book language is Spanish. */
+  tool?: BookTool;
 }
 
 export type PageKind = BookPageKind;
@@ -167,8 +172,9 @@ export function heading(ctx: PageContext, text: string, number?: number, subtitl
 
 // ---------------------------------------------------------------- front & back matter
 
-function drawTitlePage(ctx: PageContext, fm: FrontMatter, detail: string, volume?: { n: number; of: number }) {
+function drawTitlePage(ctx: PageContext, fm: FrontMatter, detail: string, volume?: { n: number; of: number }, lang: BookLang = "en") {
   const { pdf, box, s, look } = ctx;
+  const t = bookCopy(lang);
   const cx = box.x + box.w / 2;
   const innerW = box.w * 0.86;
   const hf = look.font(look.design.fonts.heading);
@@ -182,7 +188,7 @@ function drawTitlePage(ctx: PageContext, fm: FrontMatter, detail: string, volume
   const titleSize = 34 * s;
   pdf.setFontSize(titleSize);
   pdf.setTextColor(0, 0, 0);
-  const titleLines = pdf.splitTextToSize(fm.title.trim() || "Puzzle Book", innerW) as string[];
+  const titleLines = pdf.splitTextToSize(fm.title.trim() || t.puzzleBook, innerW) as string[];
   let y = box.y + box.h * 0.3;
   titleLines.forEach((l) => {
     centered(pdf, l, cx, y);
@@ -202,7 +208,7 @@ function drawTitlePage(ctx: PageContext, fm: FrontMatter, detail: string, volume
     pdf.setFont(hf, "bold");
     pdf.setFontSize(16 * s);
     paint.textColor(pdf, look.ink);
-    centered(pdf, `Volume ${volume.n}`, cx, y + 8 * s);
+    centered(pdf, t.volume(volume.n), cx, y + 8 * s);
     y += 26 * s;
   }
   y += 14 * s;
@@ -244,12 +250,13 @@ function drawTitlePage(ctx: PageContext, fm: FrontMatter, detail: string, volume
   pdf.setTextColor(0, 0, 0);
 }
 
-function drawCopyrightPage(ctx: PageContext, fm: FrontMatter, volume?: { n: number; of: number }) {
+function drawCopyrightPage(ctx: PageContext, fm: FrontMatter, volume?: { n: number; of: number }, lang: BookLang = "en") {
   const { pdf, box, s } = ctx;
+  const t = bookCopy(lang);
   const size = 9 * s;
   const leading = size * 1.5;
-  const paras = resolveNotice(fm).split(/\n\s*\n/).map((p) => p.replace(/\s*\n\s*/g, " ").trim()).filter(Boolean);
-  const details = copyrightDetails(fm);
+  const paras = resolveNotice(fm, lang).split(/\n\s*\n/).map((p) => p.replace(/\s*\n\s*/g, " ").trim()).filter(Boolean);
+  const details = copyrightDetails(fm, lang);
   pdf.setFont(SERIF, "normal");
   pdf.setFontSize(size);
   const measure = (t: string) => (pdf.splitTextToSize(t, box.w) as string[]).length * leading;
@@ -260,7 +267,7 @@ function drawCopyrightPage(ctx: PageContext, fm: FrontMatter, volume?: { n: numb
   pdf.setFont(SERIF, "bold");
   pdf.setFontSize(11 * s);
   pdf.setTextColor(0, 0, 0);
-  const title = (fm.title.trim() || "Puzzle Book") + (volume && volume.of > 1 ? ` (Volume ${volume.n})` : "");
+  const title = (fm.title.trim() || t.puzzleBook) + (volume && volume.of > 1 ? t.volumeParen(volume.n) : "");
   pdf.text(title, box.x, y);
   y += 20 * s;
   pdf.setFont(SERIF, "normal");
@@ -283,8 +290,9 @@ function drawDedicationPage(ctx: PageContext, fm: FrontMatter) {
   pdf.setTextColor(0, 0, 0);
 }
 
-function drawBelongsPage(ctx: PageContext) {
+function drawBelongsPage(ctx: PageContext, lang: BookLang = "en") {
   const { pdf, box, s, look } = ctx;
+  const t = bookCopy(lang);
   const hf = look.font(look.design.fonts.heading);
   const w = box.w * 0.84;
   const h = box.h * 0.46;
@@ -303,44 +311,45 @@ function drawBelongsPage(ctx: PageContext) {
   pdf.setFont(hf, "bold");
   pdf.setFontSize(28 * s);
   paint.textColor(pdf, look.ink);
-  centered(pdf, "This Book Belongs To", x + w / 2, y + h * 0.27);
+  centered(pdf, t.thisBookBelongsTo, x + w / 2, y + h * 0.27);
   paint.stroke(pdf, [60, 60, 60]);
   pdf.setLineWidth(0.8);
   pdf.line(x + w * 0.14, y + h * 0.5, x + w * 0.86, y + h * 0.5);
   pdf.setFont(SANS, "normal");
   pdf.setFontSize(10 * s);
   pdf.setTextColor(110, 110, 110);
-  pdf.text("Name", x + w * 0.14, y + h * 0.5 + 13 * s);
+  pdf.text(t.name, x + w * 0.14, y + h * 0.5 + 13 * s);
   const lw = w * 0.3;
   pdf.line(x + w * 0.14, y + h * 0.75, x + w * 0.14 + lw, y + h * 0.75);
   pdf.line(x + w * 0.86 - lw, y + h * 0.75, x + w * 0.86, y + h * 0.75);
-  pdf.text("Started on", x + w * 0.14, y + h * 0.75 + 13 * s);
-  pdf.text("Finished on", x + w * 0.86 - lw, y + h * 0.75 + 13 * s);
+  pdf.text(t.startedOn, x + w * 0.14, y + h * 0.75 + 13 * s);
+  pdf.text(t.finishedOn, x + w * 0.86 - lw, y + h * 0.75 + 13 * s);
   pdf.setFont(hf, "normal");
   pdf.setFontSize(13 * s);
   paint.textColor(pdf, look.ink);
-  centered(pdf, "Happy puzzling!", box.x + box.w / 2, y + h + 46 * s);
+  centered(pdf, t.happyPuzzling, box.x + box.w / 2, y + h + 46 * s);
   pdf.setTextColor(0, 0, 0);
 }
 
-function drawNotesPage(ctx: PageContext) {
+function drawNotesPage(ctx: PageContext, lang: BookLang = "en") {
   const { pdf, box, s } = ctx;
-  const top = heading(ctx, "NOTES") + 10 * s;
+  const top = heading(ctx, bookCopy(lang).notes) + 10 * s;
   panel(pdf, { x: box.x - 6, y: top - 6, w: box.w + 12, h: box.y + box.h - top + 6 }, ctx.look);
   paint.stroke(pdf, [185, 185, 185]);
   pdf.setLineWidth(0.5);
   for (let y = top + 24 * s; y < box.y + box.h - 6; y += 26 * s) pdf.line(box.x, y, box.x + box.w, y);
 }
 
-function drawThanksPage(ctx: PageContext, fm: FrontMatter | null, text: string) {
+function drawThanksPage(ctx: PageContext, fm: FrontMatter | null, text: string, lang: BookLang = "en") {
   const { pdf, box, s, look } = ctx;
+  const t = bookCopy(lang);
   const cx = box.x + box.w / 2;
   const hf = look.font(look.design.fonts.heading);
   let y = box.y + box.h * 0.22;
   pdf.setFont(hf, "bold");
   pdf.setFontSize(32 * s);
   paint.textColor(pdf, look.ink);
-  centered(pdf, "Thank You!", cx, y);
+  centered(pdf, t.thankYouHeading, cx, y);
   y += 40 * s;
   // five outline stars, a gentle nudge toward a review
   paint.stroke(pdf, look.accent);
@@ -358,7 +367,7 @@ function drawThanksPage(ctx: PageContext, fm: FrontMatter | null, text: string) 
   y += 36 * s;
   pdf.setFont(SERIF, "normal");
   pdf.setTextColor(40, 40, 40);
-  const paras = (text || DEFAULT_THANK_YOU).split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  const paras = (text || t.defaultThankYou).split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
   for (const p of paras) y = paragraph(pdf, p, box.x + box.w * 0.1, y, box.w * 0.8, 13 * s, 20 * s, "center") + 12 * s;
   const sign = fm?.imprint.trim() || fm?.author.trim();
   if (sign && sign !== "Your Name" && sign !== "Your Imprint") {
@@ -448,16 +457,20 @@ export function renderBook(opts: RenderBookOptions): RenderedBook {
   pdf.setLineWidth(PRINT_MIN_LINE_PT);
   registerFonts(pdf, familiesFor(design), opts.fonts);
   pdf.setFont(SANS, "normal");
-  const fm = opts.frontMatter;
-  pdf.setProperties({ title: fm?.title || "Puzzle Book", author: fm?.author || "", subject: fm?.subtitle || "", creator: "Booktol" });
+  const lang = opts.lang ?? "en";
+  const tool = opts.tool ?? "word-search";
+  const t = bookCopy(lang);
+  const fm = opts.frontMatter ? localizeFrontMatter(opts.frontMatter, lang, tool) : null;
+  const thankYouText = localizeThankYou(opts.extras.thankYouText, lang);
+  pdf.setProperties({ title: fm?.title || t.puzzleBook, author: fm?.author || "", subject: fm?.subtitle || "", creator: "Booktol" });
 
   // Page numbers for the table of contents.
   const pageOf = (kind: PageKind) => kinds.indexOf(kind) + 1;
   const toc: { title: string; page: number }[] = [];
-  if (opts.extras.intro.trim() && kinds.includes("intro")) toc.push({ title: "Introduction", page: pageOf("intro") });
-  if (kinds.includes("howto")) toc.push({ title: c.howToTitle ?? "How to Play", page: pageOf("howto") });
+  if (opts.extras.intro.trim() && kinds.includes("intro")) toc.push({ title: t.introduction, page: pageOf("intro") });
+  if (kinds.includes("howto")) toc.push({ title: c.howToTitle ?? t.howToToc, page: pageOf("howto") });
   c.sections.forEach((sct) => toc.push({ title: sct.title, page: contentAt[sct.index] }));
-  if (opts.extras.notesPages > 0 && kinds.includes("notes")) toc.push({ title: "Notes", page: pageOf("notes") });
+  if (opts.extras.notesPages > 0 && kinds.includes("notes")) toc.push({ title: t.notesToc, page: pageOf("notes") });
   const solutionsPage = contentAt[c.solutionsIndex];
 
   const s = scaleFor(opts.trim);
@@ -486,13 +499,13 @@ export function renderBook(opts: RenderBookOptions): RenderedBook {
     if (hasPattern && patterned.has(kind)) stamp(page);
     switch (kind) {
       case "title":
-        if (fm) drawTitlePage(ctx, fm, c.titleDetail, opts.volume);
+        if (fm) drawTitlePage(ctx, fm, c.titleDetail, opts.volume, lang);
         break;
       case "copyright":
-        if (fm) drawCopyrightPage(ctx, fm, opts.volume);
+        if (fm) drawCopyrightPage(ctx, fm, opts.volume, lang);
         break;
       case "belongs":
-        drawBelongsPage(ctx);
+        drawBelongsPage(ctx, lang);
         break;
       case "dedication":
         if (fm) drawDedicationPage(ctx, fm);
@@ -512,10 +525,10 @@ export function renderBook(opts: RenderBookOptions): RenderedBook {
         if (item !== null && item >= 0) c.pages[item](ctx);
         break;
       case "notes":
-        drawNotesPage(ctx);
+        drawNotesPage(ctx, lang);
         break;
       case "thanks":
-        drawThanksPage(ctx, fm, opts.extras.thankYouText);
+        drawThanksPage(ctx, fm, thankYouText, lang);
         break;
     }
     pdf.setTextColor(0, 0, 0);

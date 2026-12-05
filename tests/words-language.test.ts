@@ -5,8 +5,9 @@ import { normalizeEntry, parseWords } from "../src/lib/wordsearch/words";
 import { lettersOf, normalizeWord, parsePasted } from "../src/lib/paste/parse";
 import { CROSSWORD_MAX_WORDS, cwLetters, generateCrossword, parseClueLine, validateEntries } from "../src/lib/crossword/engine";
 import { allowedWordDirections, blockedSpans, scanGrid, wordIsBlocked } from "../src/lib/wordsearch/blocklist";
-import { cleanWordList, crosswordWords, wordLists } from "../src/lib/ai/books/jobs";
-import { clueContainsAnswer, tidyCrosswordAnswer, tidyWordSearchWord } from "../src/lib/ai/books/sanitize";
+import { cleanWordList, crosswordWords, planBook, sudokuFrontMatter, wordLists } from "../src/lib/ai/books/jobs";
+import { clueContainsAnswer, clueOk, tidyClue, tidyCrosswordAnswer, tidyWordSearchWord } from "../src/lib/ai/books/sanitize";
+import { clueLooksSpanish, phraseIsBlocked } from "../src/lib/clueText";
 import { CrosswordWordsRequest, PlanRequest, SudokuFrontMatterRequest, WordListsRequest } from "../src/lib/ai/books/schemas";
 import { mockModels } from "../src/lib/ai/books/mock";
 import { Spend } from "../src/lib/ai/books/router";
@@ -99,11 +100,19 @@ describe("one grid form for typed, pasted and AI words", () => {
   test("crossword answers", () => {
     expect(cwLetters("corazón")).toBe("CORAZON");
     expect(cwLetters("año nuevo")).toBe("AÑONUEVO");
-    const line = parseClueLine("corazón - Heart, in Spanish");
-    expect(line).toEqual({ answer: "CORAZÓN", clue: "Heart, in Spanish" });
-    const es = validateEntries([{ answer: "corazón", clue: "Heart, in Spanish" }, { answer: "NIÑO", clue: "Young boy" }], [], CROSSWORD_MAX_WORDS, "es");
+    const line = parseClueLine("corazón - Órgano que bombea la sangre", "es");
+    expect(line).toEqual({ answer: "CORAZÓN", clue: "Órgano que bombea la sangre" });
+    const marks = parseClueLine("niño - ¿Cómo se llama un chico joven?", "es");
+    expect(marks).toEqual({ answer: "NIÑO", clue: "¿Cómo se llama un chico joven?" });
+    expect(parseClueLine("café - ¡Bebida caliente de la mañana!", "es")).toEqual({ answer: "CAFÉ", clue: "¡Bebida caliente de la mañana!" });
+    const es = validateEntries([{ answer: "corazón", clue: "Órgano que bombea la sangre" }, { answer: "NIÑO", clue: "¿Cómo se llama un chico joven?" }], [], CROSSWORD_MAX_WORDS, "es");
     expect(es.added.map((a) => a.answer)).toEqual(["CORAZÓN", "NIÑO"]);
-    expect(es.added[0].clue).toBe("Heart, in Spanish");
+    expect(es.added[0].clue).toBe("Órgano que bombea la sangre");
+    expect(es.added[1].clue).toBe("¿Cómo se llama un chico joven?");
+    // A blocked word in the clue is rejected; the typed accents, ñ, ¿ and ¡ themselves are fine.
+    const blocked = validateEntries([{ answer: "MESA", clue: "Mueble, no un carajo" }], [], CROSSWORD_MAX_WORDS, "es");
+    expect(blocked.added).toEqual([]);
+    expect(blocked.errors[0]).toMatch(/can't be used/);
     const en = validateEntries([{ answer: "CORAZÓN", clue: "Heart" }], []);
     expect(en.added).toEqual([]);
     expect(en.errors[0]).toMatch(/can't go in a grid/);
@@ -195,7 +204,7 @@ describe("Spanish blocklist", () => {
     for (const ok of ["corazón", "niño", "jardín", "zorra", "pollo", "cafetería", "mañana"]) expect(wordIsBlocked(ok, "es")).toBe(false);
   });
   test("innocent stems are excused (compute, circle, article…)", () => {
-    for (const ok of ["computadora", "computadoras", "disputas", "círculos", "disputa", "círculo", "músculo", "artículo", "vehículo", "pijama", "tétano", "esputo"]) expect(wordIsBlocked(ok, "es")).toBe(false);
+    for (const ok of ["computadora", "computadoras", "disputas", "círculos", "disputa", "círculo", "músculo", "artículo", "vehículo", "pijama", "tétano", "esputo", "bombea", "bombear"]) expect(wordIsBlocked(ok, "es")).toBe(false);
     expect(blockedSpans("QCARAJOQ", "es")).toHaveLength(1);
     expect(blockedSpans("QCIRCULOQ", "es")).toEqual([]);
   });
@@ -242,14 +251,17 @@ describe("AI words: sanitize, schemas and prompts", () => {
     expect(cleanWordList(["café", "CAFE", "corazón", "niño"], 12, "es")).toEqual({ words: ["CAFÉ", "CORAZÓN", "NIÑO"], dropped: 1 });
     expect(cleanWordList(["corazón"], 6, "es")).toEqual({ words: [], dropped: 1 });
   });
-  test("requests default to English, accept es, reject anything else; plan and sudoku are untouched", () => {
-    expect(WordListsRequest.parse({ theme: "trees", titles: ["Leaves"] }).wordsLanguage).toBe("en");
-    expect(WordListsRequest.parse({ theme: "trees", titles: ["Leaves"], wordsLanguage: "es" }).wordsLanguage).toBe("es");
-    expect(() => WordListsRequest.parse({ theme: "trees", titles: ["Leaves"], wordsLanguage: "fr" })).toThrow();
-    expect(CrosswordWordsRequest.parse({ theme: "trees", titles: ["Leaves"] }).wordsLanguage).toBe("en");
-    expect(CrosswordWordsRequest.parse({ theme: "trees", titles: ["Leaves"], wordsLanguage: "es" }).wordsLanguage).toBe("es");
-    expect("wordsLanguage" in PlanRequest.parse({ tool: "word-search", theme: "cozy autumn", puzzleCount: 10 })).toBe(false);
-    expect("wordsLanguage" in SudokuFrontMatterRequest.parse({ theme: "cozy", puzzleCount: 10, difficulty: "easy" })).toBe(false);
+  test("requests default to English, accept es, and lift the wordsLanguage alias onto bookLanguage", () => {
+    expect(WordListsRequest.parse({ theme: "trees", titles: ["Leaves"] }).bookLanguage).toBe("en");
+    expect(WordListsRequest.parse({ theme: "trees", titles: ["Leaves"], wordsLanguage: "es" }).bookLanguage).toBe("es");
+    expect(WordListsRequest.parse({ theme: "trees", titles: ["Leaves"], bookLanguage: "es" }).bookLanguage).toBe("es");
+    expect(() => WordListsRequest.parse({ theme: "trees", titles: ["Leaves"], bookLanguage: "fr" })).toThrow();
+    expect(CrosswordWordsRequest.parse({ theme: "trees", titles: ["Leaves"] }).bookLanguage).toBe("en");
+    expect(CrosswordWordsRequest.parse({ theme: "trees", titles: ["Leaves"], wordsLanguage: "es" }).bookLanguage).toBe("es");
+    expect(PlanRequest.parse({ tool: "word-search", theme: "cozy autumn", puzzleCount: 10 }).bookLanguage).toBe("en");
+    expect(PlanRequest.parse({ tool: "word-search", theme: "cozy autumn", puzzleCount: 10, wordsLanguage: "es" }).bookLanguage).toBe("es");
+    expect(SudokuFrontMatterRequest.parse({ theme: "cozy", puzzleCount: 10, difficulty: "easy" }).bookLanguage).toBe("en");
+    expect(SudokuFrontMatterRequest.parse({ theme: "cozy", puzzleCount: 10, difficulty: "easy", bookLanguage: "es" }).bookLanguage).toBe("es");
   });
   test("word list prompts: English keeps the A–Z rule, Spanish asks for Spanish with accents and ñ", async () => {
     const seen: string[] = [];
@@ -260,7 +272,7 @@ describe("AI words: sanitize, schemas and prompts", () => {
     expect(seen[0]).not.toMatch(/Spanish/);
     expect(en.puzzles[0].words.every((w) => /^[A-Z]+$/.test(w))).toBe(true);
     seen.length = 0;
-    const es = await wordLists(spy, new Spend(), WordListsRequest.parse({ theme: "autumn", titles: ["Leaves"], wordsPerPuzzle: 10, wordsLanguage: "es" }));
+    const es = await wordLists(spy, new Spend(), WordListsRequest.parse({ theme: "autumn", titles: ["Leaves"], wordsPerPuzzle: 10, bookLanguage: "es" }));
     expect(seen[0]).toMatch(/in Spanish/);
     expect(seen[0]).toMatch(/normal accents and ñ/);
     expect(seen[0]).not.toMatch(/letters A–Z only/);
@@ -268,19 +280,22 @@ describe("AI words: sanitize, schemas and prompts", () => {
     expect(es.puzzles[0].words.some((w) => /[ÁÉÍÓÚÜÑ]/.test(w))).toBe(true); // accents survive into the list
     expect(es.puzzles[0].words.every((w) => /^[A-ZÁÉÍÓÚÜÑ]+$/.test(w))).toBe(true);
   });
-  test("crossword prompts: Spanish answers, English clues, and the checker knows", async () => {
+  test("crossword prompts: Spanish answers and Spanish clues, and the checker knows", async () => {
     const seen: { job: string; system?: string; prompt: string }[] = [];
     const base = mockModels();
     const spy = { ...base, llm: (job: Parameters<typeof base.llm>[0]) => { const f = base.llm(job); return ((r: Parameters<typeof f>[0]) => { seen.push({ job, prompt: r.prompt, system: (r as { system?: string }).system }); return f(r); }) as typeof f; } };
     const out = await crosswordWords(spy, new Spend(), CrosswordWordsRequest.parse({ theme: "autumn", titles: ["Leaves"], wordsPerPuzzle: 10, wordsLanguage: "es" }));
     expect(seen[0].prompt).toMatch(/real Spanish words/);
-    expect(seen[0].prompt).toMatch(/Write every clue in English/);
+    expect(seen[0].prompt).toMatch(/Write every clue in Spanish/);
+    expect(seen[0].prompt).toMatch(/¿ ¡/);
     expect(seen[0].prompt).not.toMatch(/letters A–Z only/);
+    expect(seen[0].prompt).not.toMatch(/Write every clue in English/);
     const check = seen.find((c) => c.job === "check")!;
-    expect(check.system).toMatch(/Spanish word; each clue is written in English/);
+    expect(check.system).toMatch(/each clue is written in Spanish/);
     const answers = out.puzzles[0].entries.map((e) => e.answer);
     expect(answers.some((a) => /[ÁÉÍÓÚÜÑ]/.test(a))).toBe(true);
-    expect(out.puzzles[0].entries.every((e) => !/[ñáéíóú]/i.test(e.clue.replace(/^$/, "")))).toBe(true);
+    expect(out.puzzles[0].entries.every((e) => clueLooksSpanish(e.clue))).toBe(true);
+    expect(out.puzzles[0].entries.some((e) => /[ÁÉÍÓÚÜÑáéíóúüñ¿¡]/.test(e.clue))).toBe(true);
   });
   test("ListAi tidy: Spanish keeps accents, English folds them, lengths use the grid form", () => {
     expect(tidyWsWord("corazón", 15, "es")).toBe("CORAZÓN");
@@ -292,18 +307,46 @@ describe("AI words: sanitize, schemas and prompts", () => {
   });
 });
 
-describe("guided flow: four steps for word search and crossword, three for sudoku", () => {
+describe("crossword clues: Spanish typography, language check and blocklist", () => {
+  test("tidyClue keeps accents, ñ, ¿ and ¡", () => {
+    expect(tidyClue("  ¿Cómo se llama un niño?  ")).toBe("¿Cómo se llama un niño?");
+    expect(tidyClue("¡Bebida caliente!")).toBe("¡Bebida caliente!");
+    expect(tidyClue("Órgano que bombea la sangre")).toBe("Órgano que bombea la sangre");
+  });
+  test("clueLooksSpanish accepts Spanish and rejects English", () => {
+    expect(clueLooksSpanish("Órgano que bombea la sangre")).toBe(true);
+    expect(clueLooksSpanish("¿Cómo se llama un chico joven?")).toBe(true);
+    expect(clueLooksSpanish("¡Bebida caliente de la mañana!")).toBe(true);
+    expect(clueLooksSpanish("Ave del hielo blanco y negro")).toBe(true);
+    expect(clueLooksSpanish("Chico joven")).toBe(true);
+    expect(clueLooksSpanish("Heart, in Spanish")).toBe(false);
+    expect(clueLooksSpanish("Young boy")).toBe(false);
+    expect(clueLooksSpanish("Black-and-white bird of the ice")).toBe(false);
+    expect(clueLooksSpanish("Morning drink from beans")).toBe(false);
+  });
+  test("AI clueOk: Spanish clues must look Spanish and pass the blocklist", () => {
+    expect(clueOk("Órgano que bombea la sangre", "es")).toBe(true);
+    expect(clueOk("¿Cómo se llama un chico joven?", "es")).toBe(true);
+    expect(clueOk("Heart, in Spanish", "es")).toBe(false);
+    expect(clueOk("Mueble, no un carajo", "es")).toBe(false);
+    expect(clueOk("A tree with syrup", "en")).toBe(true);
+    expect(phraseIsBlocked("computadora en el jardín", "es")).toBe(false);
+    expect(phraseIsBlocked("eso es un carajo", "es")).toBe(true);
+  });
+});
+
+describe("guided flow: four steps for word search, crossword and sudoku", () => {
   test("step order", () => {
     expect(guidedSteps(true)).toEqual(["lang", "theme", "reader", "write"]);
     expect(guidedSteps(false)).toEqual(["theme", "reader", "write"]);
     expect(initialGuided("kids").step).toBe(1);
   });
   test("the accent tip reads as designed", () => {
-    expect(ACCENT_TIP).toBe("In the grid, accents are left off and Ñ stays: corazón → CORAZON, niño → NIÑO. Your word list keeps the accents.");
+    expect(ACCENT_TIP).toBe("In the letter grids, accents are left off and Ñ stays: corazón → CORAZON, niño → NIÑO. Titles, clues and word lists keep the accents.");
   });
 });
 
-describe("PDF pages render Spanish words", () => {
+describe("PDF pages render Spanish book text and words", () => {
   const WORDS = ["CORAZÓN", "NIÑO", "CAFÉ", "JARDÍN", "PINGÜINO", "ABUELA", "ÁRBOL", "CANCIÓN"];
   async function pageText(bytes: ArrayBuffer, page: number) {
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -317,7 +360,7 @@ describe("PDF pages render Spanish words", () => {
     const { buildWordSearchBook } = await import("../src/lib/wordsearch/pdf");
     const { nodeFonts } = await import("../src/lib/print/nodeFonts");
     const { NO_EXTRAS } = await import("../src/lib/print/book");
-    const book = buildWordSearchBook([{ title: "Puzzle 1", size: 12, grid: g.grid, words: WORDS, placements: g.placements }], { trim: "8.5x11", bleed: false, answersPerPage: 1, frontMatter: null, extras: NO_EXTRAS }, nodeFonts());
+    const book = buildWordSearchBook([{ title: "Pasatiempo 1", size: 12, grid: g.grid, words: WORDS, placements: g.placements }], { trim: "8.5x11", bleed: false, answersPerPage: 1, frontMatter: null, extras: NO_EXTRAS, lang: "es" }, nodeFonts());
     const bytes = book.pdf.output("arraybuffer");
     const strs = await pageText(bytes, 1);
     for (const w of WORDS) expect(strs.join(" ")).toContain(w); // the printed list keeps CORAZÓN, NIÑO, PINGÜINO…
@@ -330,9 +373,18 @@ describe("PDF pages render Spanish words", () => {
     expect(sol.filter((s) => /^[A-ZÑ]$/.test(s)).length).toBeGreaterThanOrEqual(144);
   }, 60000);
 
-  test("crossword: grid letters folded, answer key shows the accented answers, labels stay English", async () => {
+  test("crossword: Spanish clues with accents, ñ, ¿ and ¡ render; Horizontales/Verticales and Soluciones; solutions use the grid form", async () => {
     const entries = validateEntries(
-      [["CORAZÓN", "Heart, in Spanish"], ["NIÑO", "Young boy"], ["CAFÉ", "Coffee shop"], ["JARDÍN", "Garden"], ["ABUELA", "Grandmother"], ["ÁRBOL", "Tree"], ["CANCIÓN", "Song"], ["PINGÜINO", "Antarctic bird"]].map(([answer, clue]) => ({ answer, clue })),
+      [
+        ["CORAZÓN", "Órgano que bombea la sangre"],
+        ["NIÑO", "¿Cómo se llama un chico joven?"],
+        ["CAFÉ", "¡Bebida caliente de la mañana!"],
+        ["JARDÍN", "Lugar donde crecen las flores"],
+        ["ABUELA", "La madre de tu padre o madre"],
+        ["ÁRBOL", "Planta alta con tronco y ramas"],
+        ["CANCIÓN", "Melodía con letra que se canta"],
+        ["PINGÜINO", "Ave del hielo blanco y negro"],
+      ].map(([answer, clue]) => ({ answer, clue })),
       [],
       CROSSWORD_MAX_WORDS,
       "es"
@@ -341,20 +393,29 @@ describe("PDF pages render Spanish words", () => {
     const { buildCrosswordBook } = await import("../src/lib/crossword/pdf");
     const { nodeFonts } = await import("../src/lib/print/nodeFonts");
     const { NO_EXTRAS } = await import("../src/lib/print/book");
-    const book = buildCrosswordBook([{ cw, title: "Crossword 1" }], { trim: "8.5x11", bleed: false, frontMatter: null, extras: NO_EXTRAS, answersPerPage: 1 }, nodeFonts());
+    const book = buildCrosswordBook([{ cw, title: "Pasatiempo 1" }], { trim: "8.5x11", bleed: false, frontMatter: null, extras: NO_EXTRAS, answersPerPage: 1, lang: "es" }, nodeFonts());
     const bytes = book.pdf.output("arraybuffer");
-    const text = (await pageText(bytes, 1)).join(" ");
-    expect(text).toMatch(/ACROSS|Across/);
-    expect(text).toMatch(/DOWN|Down/);
-    expect(text).toContain("Heart, in Spanish"); // clues stay English
-    const gridLetters = (await pageText(bytes, 1)).filter((x) => x.length === 1);
+    const page1 = await pageText(bytes, 1);
+    const text = page1.join(" ");
+    expect(text).toMatch(/HORIZONTALES/);
+    expect(text).toMatch(/VERTICALES/);
+    expect(text).not.toMatch(/\bACROSS\b/);
+    expect(text).not.toMatch(/\bDOWN\b/);
+    expect(text).toContain("Órgano que bombea la sangre");
+    expect(text).toContain("¿Cómo se llama un chico joven?");
+    expect(text).toContain("¡Bebida caliente de la mañana!");
+    const gridLetters = page1.filter((x) => x.length === 1);
     expect(gridLetters.every((c) => /^[A-ZÑ]$/.test(c) || /\d/.test(c))).toBe(true); // no accents in the crossword grid
-    const all = (await pageText(bytes, 2)).join(" ");
-    expect(all.length).toBeGreaterThan(0);
+    const page2 = await pageText(bytes, 2);
+    const solLetters = page2.filter((x) => x.length === 1 && /[A-ZÑÁÉÍÓÚÜ]/.test(x));
+    expect(solLetters.length).toBeGreaterThan(0);
+    expect(solLetters.every((c) => /^[A-ZÑ]$/.test(c))).toBe(true); // Solutions show the grid form, not CORAZÓN
+    expect(page2.join(" ")).toMatch(/SOLUCIONES/);
+    expect(page2.join(" ")).not.toMatch(/SOLUTIONS/);
   }, 60000);
 });
 
-describe("words language store and controls", () => {
+describe("book language store and controls", () => {
   const store = new Map<string, string>();
   const win = { localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) }, addEventListener: () => {}, removeEventListener: () => {} };
 
@@ -369,7 +430,8 @@ describe("words language store and controls", () => {
     expect(hits).toBe(1);
     expect(m.getWordsLanguage("word-search")).toEqual({ lang: "es", explicit: true });
     expect(m.getWordsLanguage("crossword")).toEqual({ lang: "en", explicit: false }); // a different tool is untouched
-    expect(store.get("puzzle-generator.words-language.v1.word-search")).toBe("es");
+    expect(store.get("puzzle-generator.book-language.v1.word-search")).toBe("es");
+    expect(m.getWordsLanguage("sudoku")).toEqual({ lang: "en", explicit: false });
     m.resetWordsLanguageCache(); // a reload reads it back
     expect(m.getWordsLanguage("word-search")).toEqual({ lang: "es", explicit: true });
     m.setWordsLanguage("word-search", "en");
@@ -378,30 +440,40 @@ describe("words language store and controls", () => {
     delete (globalThis as unknown as { window?: unknown }).window;
   });
 
-  test("toggle markup: Words label, English | Spanish, English selected by default", async () => {
+  test("an older words-language key is read and copied to the book-language key", async () => {
+    (globalThis as unknown as { window: unknown }).window = win;
+    store.set("puzzle-generator.words-language.v1.crossword", "es");
+    const m = await import("../src/components/ui/WordsLanguage");
+    m.resetWordsLanguageCache();
+    expect(m.getWordsLanguage("crossword")).toEqual({ lang: "es", explicit: true });
+    expect(store.get("puzzle-generator.book-language.v1.crossword")).toBe("es");
+    delete (globalThis as unknown as { window?: unknown }).window;
+  });
+
+  test("toggle markup: Book language label, English | Spanish, English selected by default", async () => {
     const React = await import("react");
     const { renderToStaticMarkup } = await import("react-dom/server");
     const { WordsLanguageToggle } = await import("../src/components/ui/WordsLanguage");
     const html = renderToStaticMarkup(React.createElement(WordsLanguageToggle, { tool: "word-search" }));
-    expect(html).toMatch(/>Words</);
+    expect(html).toMatch(/>Book language</);
     expect(html).toMatch(/aria-checked="true"[^>]*data-testid="words-lang-en"/);
     expect(html).toMatch(/aria-checked="false"[^>]*data-testid="words-lang-es"/);
     expect(html.indexOf("English")).toBeLessThan(html.indexOf("Spanish"));
   });
 
   const base = { tool: "word-search" as const, name: "Word search", set: () => {}, writes: [], mix: null, usage: null, canCreate: false, onCreate: () => {}, onBackOut: () => {} };
-  test("guided step 1: Words language, 1 of 4, nothing chosen disables Continue", async () => {
+  test("guided step 1: Book language, 1 of 4, nothing chosen disables Continue", async () => {
     const React = await import("react");
     const { renderToStaticMarkup } = await import("react-dom/server");
     const { GuidedPrompt } = await import("../src/components/ai/Guided");
     const html = renderToStaticMarkup(React.createElement(GuidedPrompt, { ...base, g: { ...initialGuided("kids"), step: 1 }, wordsLang: { value: "en", explicit: false, set: () => {} } }));
     expect(html).toContain("Four short questions. Nothing goes into your book until you check it.");
-    expect(html).toContain("Words language");
+    expect(html).toContain("Book language");
     expect(html).toContain("1 of 4");
-    expect(html).toContain("Pick the language for your puzzle words. Instructions and headings stay in English.");
-    expect(html).toContain("Word lists and grid answers in English.");
-    expect(html).toContain("Word lists and grid answers in Spanish.");
-    expect(html).toContain("Only the puzzle words change. Instructions, headings and clues stay in English.");
+    expect(html).toContain("Pick the language for everything printed in the book. Buttons and labels in this tool stay in English.");
+    expect(html).toContain("The book — titles, instructions, headings and word lists — is written in English.");
+    expect(html).toContain("The book — titles, instructions, headings and word lists — is written in Spanish.");
+    expect(html).toContain("Everything printed in the book follows this language.");
     expect(html).not.toContain("ai-words-accent-tip");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*data-testid="ai-g-continue"/);
     expect(html).toContain("has-lang");
@@ -415,7 +487,7 @@ describe("words language store and controls", () => {
     expect(html).toContain(ACCENT_TIP.replace(/→/g, "→"));
     expect(html).not.toMatch(/disabled=""[^>]*data-testid="ai-g-continue"/);
   });
-  test("steps 2–4 count of 4 and show the Words · Spanish summary with Edit; theme chip says Trending now", async () => {
+  test("steps 2–4 count of 4 and show the Book language · Spanish summary with Edit; theme chip says Trending now", async () => {
     const React = await import("react");
     const { renderToStaticMarkup } = await import("react-dom/server");
     const { GuidedPrompt } = await import("../src/components/ai/Guided");
@@ -423,7 +495,7 @@ describe("words language store and controls", () => {
     const s2 = renderToStaticMarkup(React.createElement(GuidedPrompt, { ...base, g: { ...initialGuided("kids"), step: 2 }, wordsLang: lang }));
     expect(s2).toContain("2 of 4");
     expect(s2).toContain("ai-summary-words");
-    expect(s2).toMatch(/Words<\/span>.*Spanish<\/span>/s);
+    expect(s2).toMatch(/Book language<\/span>.*Spanish<\/span>/s);
     expect(s2).toContain("Choose a theme");
     expect(s2).toContain("Trending now");
     expect(s2).not.toContain("Trending on Amazon");
@@ -435,15 +507,124 @@ describe("words language store and controls", () => {
     expect(s4).toContain("4 of 4");
     expect(s4).toContain("What should Booktol write?");
   });
-  test("sudoku (no words language) stays three steps with its original copy", async () => {
+  test("crossword guided step 1 says the whole book, including clues, follows the language", async () => {
     const React = await import("react");
     const { renderToStaticMarkup } = await import("react-dom/server");
     const { GuidedPrompt } = await import("../src/components/ai/Guided");
-    const s1 = renderToStaticMarkup(React.createElement(GuidedPrompt, { ...base, tool: "sudoku" as const, name: "Sudoku", g: initialGuided("kids") }));
-    expect(s1).toContain("Three short questions.");
-    expect(s1).toContain("1 of 3");
-    expect(s1).toContain("Trending on Amazon");
-    expect(s1).not.toContain("Words language");
-    expect(s1).not.toContain("has-lang");
+    const html = renderToStaticMarkup(React.createElement(GuidedPrompt, { ...base, tool: "crossword" as const, name: "Crossword", g: { ...initialGuided("kids"), step: 1 }, wordsLang: { value: "es", explicit: true, set: () => {} } }));
+    expect(html).toContain("The book — titles, instructions, headings, clues and answers — is written in Spanish.");
+    expect(html).toContain("Horizontales and Verticales");
+    expect(html).not.toContain("clues stay in English");
+    expect(html).not.toContain("Across/Down labels stay in English");
+  });
+  test("sudoku guided flow is four steps and translates book text, not the numbers", async () => {
+    const React = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { GuidedPrompt } = await import("../src/components/ai/Guided");
+    const s1 = renderToStaticMarkup(React.createElement(GuidedPrompt, { ...base, tool: "sudoku" as const, name: "Sudoku", g: initialGuided("kids"), wordsLang: { value: "es", explicit: true, set: () => {} } }));
+    expect(s1).toContain("Four short questions.");
+    expect(s1).toContain("1 of 4");
+    expect(s1).toContain("Book language");
+    expect(s1).toContain("Titles, instructions and headings are written in Spanish. The puzzles stay numbers.");
+    expect(s1).toContain("has-lang");
+    expect(s1).not.toContain("ai-words-accent-tip");
+  });
+});
+
+describe("book copy string table", () => {
+  test("Spanish pack uses natural book phrasing, not a gloss of the English", async () => {
+    const { bookCopy, localizeFrontMatter, localizeThankYou } = await import("../src/lib/bookCopy");
+    const es = bookCopy("es");
+    const en = bookCopy("en");
+    expect(es.howToPlay).toBe("CÓMO JUGAR");
+    expect(es.solutions).toBe("SOLUCIONES");
+    expect(es.across).toBe("HORIZONTALES");
+    expect(es.down).toBe("VERTICALES");
+    expect(es.puzzleN(3)).toBe("Pasatiempo n.º 3");
+    expect(es.puzzleTitle(1)).toBe("Pasatiempo 1");
+    expect(es.thisBookBelongsTo).toBe("Este libro pertenece a");
+    expect(es.thankYouHeading).toBe("¡Gracias!");
+    expect(es.header["word-search"]).toBe("SOPA DE LETRAS");
+    expect(es.wsTips.some((t) => t.includes("ARROZCONLECHE"))).toBe(true);
+    expect(es.defaultNotice).toMatch(/Todos los derechos reservados/);
+    expect(es.defaultThankYou).toMatch(/¿te animarías/);
+    expect(es.howToPlay).not.toBe(en.howToPlay);
+    const fm = localizeFrontMatter({ title: "", subtitle: "", notice: "", edition: "First Edition" }, "es", "crossword");
+    expect(fm.title).toBe(es.defaultTitle.crossword);
+    expect(fm.edition).toBe("Primera edición");
+    expect(localizeThankYou("", "es")).toBe(es.defaultThankYou);
+    expect(localizeThankYou(en.defaultThankYou, "es")).toBe(es.defaultThankYou);
+    expect(localizeThankYou("A custom note", "es")).toBe("A custom note");
+  });
+});
+
+describe("Spanish books print translated chrome for every tool", () => {
+  async function allText(bytes: ArrayBuffer) {
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes.slice(0)) }).promise;
+    const pages: string[] = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      const tc = await (await doc.getPage(i)).getTextContent();
+      pages.push(tc.items.map((x) => ("str" in x ? x.str : "")).filter((s) => s.trim()).join(" "));
+    }
+    return pages;
+  }
+  const extrasHowTo = { belongsTo: false, howTo: true, toc: false, intro: "", thankYou: false, thankYouText: "", notesPages: 0, padWithNotes: false };
+
+  test("word search how-to and solutions are Spanish; glyphs render", async () => {
+    const WORDS = ["CORAZÓN", "NIÑO", "CAFÉ", "JARDÍN", "PINGÜINO", "ABUELA", "ÁRBOL", "CANCIÓN"];
+    const g = generatePuzzle(WORDS, 12, ["E", "S", "SE", "NE", "W", "N"], mulberry32(11), [], { lang: "es" });
+    const { buildWordSearchBook } = await import("../src/lib/wordsearch/pdf");
+    const { nodeFonts } = await import("../src/lib/print/nodeFonts");
+    const { DEFAULT_FRONT_MATTER } = await import("../src/lib/print/frontMatter");
+    const book = buildWordSearchBook([{ title: "Pasatiempo 1", size: 12, grid: g.grid, words: WORDS, placements: g.placements }], { trim: "8.5x11", bleed: false, answersPerPage: 1, frontMatter: { ...DEFAULT_FRONT_MATTER, title: "", subtitle: "", edition: "" }, extras: extrasHowTo, lang: "es" }, nodeFonts());
+    const pages = await allText(book.pdf.output("arraybuffer"));
+    const all = pages.join(" \n ");
+    expect(all).toMatch(/Libro de sopas de letras/);
+    expect(all).toMatch(/CÓMO JUGAR/);
+    expect(all).toMatch(/Las palabras pueden ir/);
+    expect(all).toMatch(/Al revés o hacia arriba/);
+    expect(all).toMatch(/SOLUCIONES/);
+    expect(all).toMatch(/Pasatiempo n\.º 1|Pasatiempo 1/);
+    expect(all).toMatch(/Las soluciones empiezan en la página/);
+    expect(all).not.toMatch(/HOW TO PLAY/);
+    expect(all).not.toMatch(/SOLUTIONS/);
+    expect(all).toContain("ñ");
+  }, 60000);
+
+  test("sudoku book text is Spanish; the grid stays numbers", async () => {
+    const { buildSudokuBook, demoSudoku } = await import("../src/lib/sudoku/pdf");
+    const { nodeFonts } = await import("../src/lib/print/nodeFonts");
+    const { DEFAULT_FRONT_MATTER } = await import("../src/lib/print/frontMatter");
+    const pz = { ...demoSudoku(), difficulty: "easy" as const };
+    const book = buildSudokuBook([pz], { trim: "8.5x11", bleed: false, puzzlesPerPage: 1, answersPerPage: 1, frontMatter: { ...DEFAULT_FRONT_MATTER, title: "", subtitle: "", edition: "" }, extras: extrasHowTo, lang: "es" }, nodeFonts());
+    const pages = await allText(book.pdf.output("arraybuffer"));
+    const all = pages.join(" \n ");
+    expect(all).toMatch(/Libro de sudokus/);
+    expect(all).toMatch(/CÓMO JUGAR/);
+    expect(all).toMatch(/Las zonas sombreadas indican/);
+    expect(all).toMatch(/SOLUCIONES/);
+    expect(all).toMatch(/Fácil/);
+    expect(all).not.toMatch(/HOW TO PLAY/);
+    expect(all).not.toMatch(/The shaded areas show/);
+    const joined = pages.join(" ");
+    expect(joined).toMatch(/[1-9]/);
+  }, 60000);
+});
+
+describe("AI plan and sudoku front matter follow the book language", () => {
+  test("Spanish plans and sudoku front matter are written in Spanish", async () => {
+    const seen: string[] = [];
+    const base = mockModels();
+    const spy = { ...base, llm: (job: Parameters<typeof base.llm>[0]) => { const f = base.llm(job); return ((r: Parameters<typeof f>[0]) => { seen.push(r.prompt); return f(r); }) as typeof f; } };
+    const plan = await planBook(spy, new Spend(), PlanRequest.parse({ tool: "word-search", theme: "otoño", puzzleCount: 4, bookLanguage: "es" }));
+    expect(seen[0]).toMatch(/in Spanish/);
+    expect(plan.title).toMatch(/[áéíóúñüÁÉÍÓÚÑÜ]/);
+    expect(plan.puzzleTitles[0]).toMatch(/Rincón de otoño/);
+    seen.length = 0;
+    const fm = await sudokuFrontMatter(spy, new Spend(), SudokuFrontMatterRequest.parse({ theme: "otoño", puzzleCount: 10, difficulty: "easy", bookLanguage: "es" }));
+    expect(seen[0]).toMatch(/in Spanish/);
+    expect(fm.title).toMatch(/Sudokus/);
+    expect(fm.howTo).toMatch(/fila/);
   });
 });

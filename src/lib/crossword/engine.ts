@@ -3,6 +3,7 @@ import { Rng, mulberry32 } from "../wordsearch/engine";
 import { tidySpaces } from "../text";
 import { LIMITS } from "../limits";
 import { foldAccents, spanishDisplay, validWordRegex, type WordsLang } from "../wordsLang";
+import { phraseIsBlocked, tidyClue } from "../clueText";
 import { Mask, ShapeKey, isSquare, longestRun, maskBox, maskCells, shapeInfo, shapeMask } from "../shapes/shapes";
 
 export interface ClueEntry {
@@ -42,8 +43,11 @@ const SEPARATORS = ["\t", " - ", " – ", " — ", ":", "|", "=", ","];
 export const cwLetters = (answer: string) =>
   /^[\x20-\x7e]*$/.test(answer) ? answer.toUpperCase().replace(/[\s-]/g, "") : foldAccents(answer).replace(/[\s-]/g, "");
 
-/** "LION - King of the jungle", "LION: King…", or the legacy "LION-King…". */
-export function parseClueLine(line: string): { answer: string; clue: string } | { error: string } {
+/**
+ * "LION - King of the jungle", "LION: King…", or the legacy "LION-King…".
+ * Spanish (`lang: "es"`): the answer keeps á é í ó ú ü ñ; the clue keeps accents, ñ, ¿ and ¡.
+ */
+export function parseClueLine(line: string, lang: WordsLang = "en"): { answer: string; clue: string } | { error: string } {
   const text = line.trim();
   if (!text) return { error: "empty" };
   let idx = -1;
@@ -64,8 +68,9 @@ export function parseClueLine(line: string): { answer: string; clue: string } | 
     }
   }
   if (idx < 0) return { error: `"${text}" needs a clue. Write it as WORD - clue.` };
-  const answer = tidySpaces(text.slice(0, idx)).toUpperCase();
-  const clue = tidySpaces(text.slice(idx + sepLen));
+  const rawAnswer = tidySpaces(text.slice(0, idx));
+  const answer = lang === "es" ? spanishDisplay(rawAnswer) : rawAnswer.toUpperCase();
+  const clue = tidyClue(text.slice(idx + sepLen));
   if (!answer || !clue) return { error: `"${text}" needs both a word and a clue.` };
   return { answer, clue };
 }
@@ -113,8 +118,17 @@ export function validateEntries(candidates: { answer: string; clue: string; them
       res.limitReached = true;
       break;
     }
+    const cleaned = tidyClue(clue);
+    if (!cleaned) {
+      res.errors.push(`"${answer}" needs a clue.`);
+      continue;
+    }
+    if (phraseIsBlocked(cleaned, lang)) {
+      res.errors.push(`The clue for "${answer}" can't be used.`);
+      continue;
+    }
     seen.add(letters);
-    res.added.push(theme ? { answer, clue: clue.trim(), theme } : { answer, clue: clue.trim() });
+    res.added.push(theme ? { answer, clue: cleaned, theme } : { answer, clue: cleaned });
   }
   return res;
 }

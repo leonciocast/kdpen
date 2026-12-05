@@ -1,4 +1,5 @@
 /** Editable title page + copyright page content, shared by all puzzle tools. */
+import { bookCopy, type BookLang } from "../bookCopy";
 
 export interface FrontMatter {
   title: string;
@@ -38,25 +39,26 @@ export const FRONT_MATTER_STORAGE_KEY = "puzzle-generator.front-matter.v1";
 export const EXTRAS_STORAGE_KEY = "puzzle-generator.extras.v1";
 
 /** Copyright text with {year}, {author} and {imprint} filled in. */
-export function resolveNotice(fm: FrontMatter): string {
-  const author = fm.author.trim() || fm.imprint.trim() || "the author";
-  return (fm.notice || DEFAULT_NOTICE)
+export function resolveNotice(fm: FrontMatter, lang: BookLang = "en"): string {
+  const author = fm.author.trim() || fm.imprint.trim() || bookCopy(lang).theAuthor;
+  return (fm.notice || bookCopy(lang).defaultNotice)
     .replace(/\{year\}/g, fm.year.trim() || String(new Date().getFullYear()))
     .replace(/\{author\}/g, author)
     .replace(/\{imprint\}/g, fm.imprint.trim() || author);
 }
 
 /** Lines shown under the notice on the copyright page (empty fields are skipped). */
-export function copyrightDetails(fm: FrontMatter): string[] {
+export function copyrightDetails(fm: FrontMatter, lang: BookLang = "en"): string[] {
   const out: string[] = [];
   if (fm.edition.trim()) out.push(fm.edition.trim());
   if (fm.isbn.trim()) out.push(`ISBN ${fm.isbn.trim()}`);
   // A "Published by" line only for a real imprint. No imprint (e.g. KDP's free ISBN) means no line.
   const imprint = fm.imprint.trim();
-  if (imprint) out.push(`Published by ${imprint}`);
+  if (imprint) out.push(bookCopy(lang).publishedBy(imprint));
   if (fm.website.trim()) out.push(fm.website.trim());
   return out;
 }
+
 
 /** Loose ISBN-10/13 shape check (digits, hyphens, spaces, optional X). Empty is fine. */
 export function isbnLooksValid(isbn: string): boolean {

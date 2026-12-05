@@ -1,7 +1,7 @@
 /** Sudoku book pages in the chosen design. */
 import type { Slot } from "../print/arrange";
 import type { jsPDF } from "jspdf";
-import { SudokuPuzzle, capitalize } from "./index";
+import { SudokuPuzzle } from "./index";
 import { FrontMatter } from "../print/frontMatter";
 import { TrimKey } from "../print/kdp";
 import { FontData } from "../print/fonts";
@@ -10,7 +10,8 @@ import { Box, Look, drawFrame, drawFrameShadow, drawOutline, drawOutlineBacking,
 import { SUDOKU_SHAPES, sudokuFrame } from "../shapes/shapes";
 import { tint } from "../design/color";
 import { DEFAULT_DESIGN } from "../design/templates";
-import { Design, TOOL_HEADER } from "../design/types";
+import { Design } from "../design/types";
+import { bookCopy, type BookLang } from "../bookCopy";
 
 export type PerPage = 1 | 2 | 4 | 6;
 
@@ -31,6 +32,8 @@ export interface SudokuBookOptions {
   slots?: Slot[];
   /** Number of the first puzzle (design preview of a later puzzle). */
   firstNumber?: number;
+  /** Language of everything printed in the book. The app UI stays English. */
+  lang?: BookLang;
 }
 
 /** Highlight sets for the how-to diagram. */
@@ -148,11 +151,12 @@ export function slotLayout(box: Box, top: number, per: number, labelH: number, g
   });
 }
 
-function page(items: { p: SudokuPuzzle; n: number }[], per: number, headerText: string, answers: boolean, first: boolean): PageRenderer {
+function page(items: { p: SudokuPuzzle; n: number }[], per: number, headerText: string, answers: boolean, first: boolean, lang: BookLang = "en"): PageRenderer {
   return (ctx: PageContext) => {
     const { pdf, box, s, look } = ctx;
+    const t = bookCopy(lang);
     const single = per === 1 && !answers;
-    const top = (answers ? (first ? heading(ctx, "SOLUTIONS") : box.y) : single ? heading(ctx, headerText, items[0].n, capitalize(items[0].p.difficulty)) : heading(ctx, headerText)) + 6 * s;
+    const top = (answers ? (first ? heading(ctx, t.solutions) : box.y) : single ? heading(ctx, headerText, items[0].n, t.difficulty[items[0].p.difficulty]) : heading(ctx, headerText)) + 6 * s;
     const spots = slotLayout(box, top, per, single ? 0 : 20 * s, 18 * s);
     const hf = look.font(look.design.fonts.heading);
     items.forEach(({ p, n }, k) => {
@@ -162,7 +166,7 @@ function page(items: { p: SudokuPuzzle; n: number }[], per: number, headerText: 
         pdf.setFont(hf, "bold");
         pdf.setFontSize(11 * s);
         paint.textColor(pdf, look.ink);
-        pdf.text(`#${n} · ${capitalize(p.difficulty)}`, sp.cx, sp.ly + 7 * s, { align: "center", baseline: "middle" });
+        pdf.text(`#${n} · ${t.difficulty[p.difficulty]}`, sp.cx, sp.ly + 7 * s, { align: "center", baseline: "middle" });
         pdf.setTextColor(0, 0, 0);
       }
       drawSudokuGrid(pdf, look, p, sp.gx, sp.gy, sp.size, answers);
@@ -180,57 +184,52 @@ export function demoSudoku(): SudokuPuzzle {
   return { difficulty: "easy", board, solution };
 }
 
-export function sudokuHowTo(): PageRenderer {
+export function sudokuHowTo(lang: BookLang = "en"): PageRenderer {
   return (ctx: PageContext) => {
     const { pdf, box, s, look } = ctx;
-    let y = heading(ctx, "HOW TO PLAY") + 10 * s;
+    const t = bookCopy(lang);
+    let y = heading(ctx, t.howToPlay) + 10 * s;
     panel(pdf, { x: box.x - 8, y: y - 8, w: box.w + 16, h: box.y + box.h - y }, look, 12);
     pdf.setFont(SANS, "normal");
     pdf.setTextColor(25, 25, 25);
-    y = paragraph(pdf, "Fill every empty square with a number from 1 to 9. Each ROW, each COLUMN and each of the nine 3×3 BOXES must contain every number exactly once. Every puzzle has exactly one solution.", box.x, y + 4 * s, box.w, 12 * s, 18 * s) + 14 * s;
+    y = paragraph(pdf, t.sdHowTo, box.x, y + 4 * s, box.w, 12 * s, 18 * s) + 14 * s;
     const size = Math.min(box.w * 0.55, 250 * s);
     const demo = demoSudoku();
     drawSudokuGrid(pdf, look, demo, box.x + box.w - size, y, size, false, { row: 4, col: 4, box: 4 });
-    const lines = [
-      ["Row", "9 squares across"],
-      ["Column", "9 squares down"],
-      ["Box", "the 3×3 block in the middle"],
-    ];
+    const lines = [t.sdRow, t.sdCol, t.sdBox];
     let ly = y + 14 * s;
     pdf.setFont(look.font(look.design.fonts.heading), "bold");
     pdf.setFontSize(13 * s);
-    pdf.text("The shaded areas show:", box.x, ly);
+    pdf.text(t.sdShaded, box.x, ly);
     ly += 26 * s;
+    const labelW = lang === "es" ? 72 * s : 58 * s;
     for (const [a, b] of lines) {
       pdf.setFont(SANS, "bold");
       pdf.setFontSize(12 * s);
       pdf.text(`${a}:`, box.x, ly);
       pdf.setFont(SANS, "normal");
-      pdf.text(b, box.x + 58 * s, ly);
+      pdf.text(b, box.x + labelW, ly);
       ly += 22 * s;
     }
     y += size + 26 * s;
-    const tips = [
-      "Look for a row, column or box that is almost full and find the missing number.",
-      "For each number, check where it can still go in a box: often there is only one square left.",
-      "Use a pencil and write small candidate numbers in the corner of a square.",
-    ];
+    const tips = t.sdTips;
     pdf.setFont(SANS, "normal");
-    for (const t of tips) {
+    for (const tip of tips) {
       paint.fill(pdf, look.accent);
       pdf.circle(box.x + 4, y - 3 * s, 2 * s, "F");
-      y = paragraph(pdf, t, box.x + 14, y, box.w - 14, 11.5 * s, 16 * s) + 6 * s;
+      y = paragraph(pdf, tip, box.x + 14, y, box.w - 14, 11.5 * s, 16 * s) + 6 * s;
     }
     pdf.setFont(look.font(look.design.fonts.heading), "bold");
     pdf.setFontSize(12 * s);
     paint.textColor(pdf, look.ink);
-    pdf.text(`Solutions start on page ${ctx.solutionsPage}.`, box.x + box.w / 2, box.y + box.h - 10 * s, { align: "center" });
+    pdf.text(t.solutionsStart(ctx.solutionsPage), box.x + box.w / 2, box.y + box.h - 10 * s, { align: "center" });
     pdf.setTextColor(0, 0, 0);
   };
 }
 
-export function sudokuContent(puzzles: SudokuPuzzle[], design: Design = DEFAULT_DESIGN, per: PerPage = 1, answersPer: PerPage = 4, pageSizes?: number[], firstNumber = 1): BookContent {
-  const headerText = design.header.text.trim() || TOOL_HEADER.sudoku;
+export function sudokuContent(puzzles: SudokuPuzzle[], design: Design = DEFAULT_DESIGN, per: PerPage = 1, answersPer: PerPage = 4, pageSizes?: number[], firstNumber = 1, lang: BookLang = "en"): BookContent {
+  const t = bookCopy(lang);
+  const headerText = design.header.text.trim() || t.header.sudoku;
   const items = puzzles.map((p, i) => ({ p, n: firstNumber + i }));
   const pages: PageRenderer[] = [];
   const sections: Section[] = [];
@@ -240,15 +239,15 @@ export function sudokuContent(puzzles: SudokuPuzzle[], design: Design = DEFAULT_
     const size = sizes[g++] ?? per;
     const d = items[i].p.difficulty;
     if (d !== last) {
-      sections.push({ title: `${capitalize(d)} puzzles`, index: pages.length });
+      sections.push({ title: t.difficultySection(d), index: pages.length });
       last = d;
     }
-    pages.push(page(items.slice(i, i + size), per, headerText, false, false));
+    pages.push(page(items.slice(i, i + size), per, headerText, false, false, lang));
   }
   const solutionsIndex = pages.length;
-  for (let i = 0; i < items.length; i += answersPer) pages.push(page(items.slice(i, i + answersPer), answersPer, headerText, true, i === 0));
-  sections.push({ title: "Solutions", index: solutionsIndex });
-  return { pages, sections, solutionsIndex, howTo: sudokuHowTo(), titleDetail: `${puzzles.length} Sudoku Puzzle${puzzles.length === 1 ? "" : "s"}` };
+  for (let i = 0; i < items.length; i += answersPer) pages.push(page(items.slice(i, i + answersPer), answersPer, headerText, true, i === 0, lang));
+  sections.push({ title: t.solutionsToc, index: solutionsIndex });
+  return { pages, sections, solutionsIndex, howTo: sudokuHowTo(lang), howToTitle: t.howToToc, titleDetail: t.titleDetail(puzzles.length, "sudoku") };
 }
 
 export function buildSudokuBook(puzzles: SudokuPuzzle[], opts: SudokuBookOptions, fonts: FontData): RenderedBook {
@@ -260,7 +259,9 @@ export function buildSudokuBook(puzzles: SudokuPuzzle[], opts: SudokuBookOptions
     frontMatter: opts.frontMatter,
     extras: opts.extras,
     design,
-    content: sudokuContent(puzzles, design, opts.puzzlesPerPage, opts.answersPerPage ?? 4, opts.pageSizes, opts.firstNumber ?? 1),
+    content: sudokuContent(puzzles, design, opts.puzzlesPerPage, opts.answersPerPage ?? 4, opts.pageSizes, opts.firstNumber ?? 1, opts.lang ?? "en"),
+    lang: opts.lang ?? "en",
+    tool: "sudoku",
     padForKdp: opts.padForKdp,
     fonts,
     volume: opts.volume,

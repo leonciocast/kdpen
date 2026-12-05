@@ -6,6 +6,8 @@
 import { wordIsBlocked } from "@/lib/wordsearch/blocklist";
 import { cwLetters } from "@/lib/crossword/engine";
 import { foldAccents, spanishDisplay, type WordsLang } from "@/lib/wordsLang";
+import { clueLooksSpanish, phraseIsBlocked } from "@/lib/clueText";
+export { tidyClue } from "@/lib/clueText";
 
 const LETTERS = /^[A-ZÑ]+$/;
 /** The display form of an AI word: uppercase; Spanish keeps á é í ó ú ü ñ, English folds accents (CAFÉ → CAFE, never CAF). */
@@ -52,9 +54,10 @@ export function clueContainsAnswer(clue: string, letters: string): boolean {
   return new RegExp(`(?:^|\\s)${a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s|$)`).test(c);
 }
 
-export function tidyClue(raw: string): string {
-  return String(raw ?? "")
-    .trim()
-    .replace(/\s+/g, " ")
-    .slice(0, 140);
+/** True when an AI clue is usable in this words language (Spanish clues must look Spanish and pass the blocklist). */
+export function clueOk(clue: string, lang: WordsLang = "en"): boolean {
+  if (clue.length < 3) return false;
+  if (phraseIsBlocked(clue, lang)) return false;
+  if (lang === "es" && !clueLooksSpanish(clue)) return false;
+  return true;
 }

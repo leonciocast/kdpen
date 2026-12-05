@@ -4,6 +4,7 @@ import { tidyLines, tidySpaces } from "@/lib/text";
 import { plural } from "@/lib/plural";
 import React, { useMemo, useRef, useState } from "react";
 import { WordsLanguageToggle, useWordsLanguage } from "@/components/ui/WordsLanguage";
+import { bookCopy } from "@/lib/bookCopy";
 import { foldAccents } from "@/lib/wordsLang";
 import { DraftTheme, PasteBox, PasteReview, draftsFrom, pasteTotals } from "@/components/ui/SmartPaste";
 import { PASTE_EXAMPLE_CLUES, parsePasted } from "@/lib/paste/parse";
@@ -92,7 +93,7 @@ function previewFit(p: CwPuzzle, shape: ShapeKey): CrosswordItem {
 }
 
 /** Group entries by theme (keeping order), then split each group into balanced crosswords. */
-function groupsFor(entries: ClueEntry[], per: number) {
+function groupsFor(entries: ClueEntry[], per: number, lang: import("@/lib/wordsLang").WordsLang = "en") {
   const byTheme = new Map<string, ClueEntry[]>();
   for (const e of entries) {
     const k = (e.theme ?? "").trim();
@@ -104,7 +105,7 @@ function groupsFor(entries: ClueEntry[], per: number) {
     const chunks = balancedChunks(list, per);
     chunks.forEach((c, i) => out.push({ title: theme ? (chunks.length > 1 ? `${theme} ${i + 1}` : theme) : "", theme: theme || undefined, entries: c }));
   }
-  return out.map((g, i) => ({ ...g, title: g.title || `Crossword ${i + 1}` }));
+  return out.map((g, i) => ({ ...g, title: g.title || bookCopy(lang).puzzleTitle(i + 1) }));
 }
 
 export default function CrossWordGenerator() {
@@ -179,7 +180,7 @@ export default function CrossWordGenerator() {
     const cands: { answer: string; clue: string }[] = [];
     const bad: string[] = [];
     lines.forEach((l) => {
-      const r = parseClueLine(l);
+      const r = parseClueLine(l, lang);
       if ("error" in r) {
         bad.push(l);
         toast.error(r.error);
@@ -200,7 +201,8 @@ export default function CrossWordGenerator() {
       const clue = cells[1] ?? "";
       if (!clue) return;
       const theme = cells.slice(2).filter(Boolean).join(" ");
-      cands.push(theme ? { answer: cells[0].toUpperCase(), clue, theme } : { answer: cells[0].toUpperCase(), clue });
+      const answer = lang === "es" ? cells[0] : cells[0].toUpperCase();
+      cands.push(theme ? { answer, clue, theme } : { answer, clue });
     });
     if (!cands.length) return toast.error("No words with clues found. The CSV needs columns: word, clue (and an optional theme).");
     if (add(cands, " from your file").added.length) stage(0).setSub("list");
@@ -212,7 +214,7 @@ export default function CrossWordGenerator() {
       ["Word,Clue,Theme", ...(entries.length ? entries : SAMPLE.slice(0, 3).map((l) => ({ ...(parseClueLine(l) as ClueEntry), theme: "Everyday" }))).map((e) => `${esc(e.answer)},${esc(e.clue)},${esc(e.theme ?? "")}`)].join("\n") + "\n"
     );
 
-  const groups = useMemo(() => groupsFor(entries, perPuzzle), [entries, perPuzzle]);
+  const groups = useMemo(() => groupsFor(entries, perPuzzle, lang), [entries, perPuzzle, lang]);
   const filtered = useMemo(() => {
     const q = query.trim().toUpperCase();
     const qf = foldAccents(q);
@@ -295,7 +297,8 @@ export default function CrossWordGenerator() {
     const pair = [at, at + 1 < puzzles.length ? at + 1 : at];
     const own = puzzles.length ? pair.map((i) => ({ p: puzzles[i], i })).filter(({ p }) => p.cw.placements.length > 1).map(({ p, i }) => previewFit(p, targets[i])) : [];
     const items = own.length ? (own.length === 1 ? [own[0], own[0]] : own) : [sampleItem(0, targets[0]), sampleItem(1, targets[1] ?? targets[0])];
-    return buildCrosswordBook(items, { firstNumber: own.length ? at + 1 : 1, trim: "8.5x11", bleed: false, frontMatter: { ...DEFAULT_FRONT_MATTER, title: "Crossword Puzzle Book", subtitle: "Easy Crosswords for Every Day" }, extras: { ...DEFAULT_EXTRAS, notesPages: 0, padWithNotes: false }, design, answersPerPage: 2, padForKdp: false }, fonts);
+    const t = bookCopy(lang);
+    return buildCrosswordBook(items, { firstNumber: own.length ? at + 1 : 1, trim: "8.5x11", bleed: false, frontMatter: { ...DEFAULT_FRONT_MATTER, title: t.defaultTitle.crossword, subtitle: t.defaultSubtitle.crossword }, extras: { ...DEFAULT_EXTRAS, notesPages: 0, padWithNotes: false }, design, answersPerPage: 2, padForKdp: false, lang }, fonts);
   };
 
   const typedCount = tidyLines(input, { keepTabs: true }).split("\n").filter(Boolean).length;
@@ -434,7 +437,7 @@ export default function CrossWordGenerator() {
             title: "Type each word and its clue",
             lead: (
               <>
-                One per line, like <b>LION - King of the jungle</b>. Phrases are fine: they go in the grid without spaces.
+                One per line, like {lang === "es" ? <b>CORAZÓN - Órgano que bombea la sangre</b> : <b>LION - King of the jungle</b>}. Phrases are fine: they go in the grid without spaces.
               </>
             ),
             canNext: typedCount > 0 || entries.length > 0,
@@ -453,9 +456,9 @@ export default function CrossWordGenerator() {
                 <label htmlFor="clueInput" className="visually-hidden">
                   Words and clues
                 </label>
-                <textarea id="clueInput" className="form-control pg-big-input" rows={9} autoFocus placeholder={"LION - King of the jungle\nICE CREAM - Frozen summer treat\nPIANO - Instrument with 88 keys"} value={input} onChange={(e) => setInput(e.target.value)} {...tidyHandlers(setInput, { keepTabs: true })} />
+                <textarea id="clueInput" className="form-control pg-big-input" rows={9} autoFocus placeholder={lang === "es" ? "CORAZÓN - Órgano que bombea la sangre\nNIÑO - ¿Cómo se llama un chico joven?\nCAFÉ - ¡Bebida caliente de la mañana!" : "LION - King of the jungle\nICE CREAM - Frozen summer treat\nPIANO - Instrument with 88 keys"} value={input} onChange={(e) => setInput(e.target.value)} {...tidyHandlers(setInput, { keepTabs: true })} />
                 <div className="form-text">
-                  Separate word and clue with &quot; - &quot;, &quot;:&quot; or a tab. Up to {CROSSWORD_MAX_LETTERS} letters per word, {CROSSWORD_MAX_WORDS.toLocaleString()} words in total. Tip: <span className="pg-kbd">Ctrl</span> + <span className="pg-kbd">Enter</span> goes on.
+                  Separate word and clue with &quot; - &quot;, &quot;:&quot; or a tab. {lang === "es" ? "Answers may use accents and Ñ; clues may use accents, ñ, ¿ and ¡. " : ""}Up to {CROSSWORD_MAX_LETTERS} letters per word, {CROSSWORD_MAX_WORDS.toLocaleString()} words in total. Tip: <span className="pg-kbd">Ctrl</span> + <span className="pg-kbd">Enter</span> goes on.
                 </div>
               </>
             ),
@@ -684,7 +687,7 @@ export default function CrossWordGenerator() {
         {step === 3 && (
           <BookExport
             tool="crossword"
-            toolDefaults={{ title: "Crossword Puzzle Book", subtitle: "Easy Crosswords for Every Day" }}
+            toolDefaults={{ title: bookCopy(lang).defaultTitle.crossword, subtitle: bookCopy(lang).defaultSubtitle.crossword }}
             itemNoun="crossword"
             itemCount={usable.length}
             sectionCount={themes}

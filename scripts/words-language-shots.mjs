@@ -1,6 +1,6 @@
-// Words language screenshots at 1440 and 390: guided step 1 (nothing chosen, Spanish, steps 2–4), the
-// "Words: English | Spanish" toggle on the manual Add words and Puzzle settings questions (word search and crossword),
-// and a Spanish word search built in the app. Checks the toggle and the guided step stay in sync.
+// Book language screenshots at 1440 and 390: guided "Book language" step (word search, crossword, Sudoku),
+// the "Book language: English | Spanish" toggle, and a Spanish word search built in the app.
+// PDF puzzle + solution pages are produced by scripts/words-language-review.ts.
 //   BASE_URL=http://localhost:3010 OUT=review/words-language node scripts/words-language-shots.mjs
 // Needs the app on the test sign-in (scripts/mock-booktol.mjs) with BEDROCK_MOCK=1 BEDROCK_DISABLED=0.
 import { chromium } from "playwright";
@@ -56,6 +56,7 @@ for (const w of [1440, 390]) {
     await page.waitForSelector('[data-testid="ai-guided"]');
     const text = await page.textContent('[data-testid="ai-guided"]');
     if (!text.includes("Four short questions")) fail(`${w}: lead is not Four short questions`);
+    if (!text.includes("Book language")) fail(`${w}: guided step is not titled Book language`);
     if (!(await page.$eval('[data-testid="ai-g-continue"]', (b) => b.disabled))) fail(`${w}: Continue should be off with nothing chosen`);
     if (await page.$('[data-testid="ai-words-accent-tip"]')) fail(`${w}: accent tip shown with nothing chosen`);
     await shot(page, `guided-step1-nothing-chosen-${w}`);
@@ -67,7 +68,7 @@ for (const w of [1440, 390]) {
     await page.waitForSelector('[data-testid="ai-summary-words"]');
     await page.waitForSelector('[data-testid="ai-trending-row"], [data-testid="ai-trending-fallback"]');
     const s2 = await page.textContent('[data-testid="ai-guided"]');
-    if (!/2 of 4/.test(s2) || !/Words\s*·\s*Spanish/.test(s2) || !s2.includes("Trending now")) fail(`${w}: step 2 copy ${s2.slice(0, 160)}`);
+    if (!/2 of 4/.test(s2) || !/Book language\s*·\s*Spanish/.test(s2) || !s2.includes("Trending now")) fail(`${w}: step 2 copy ${s2.slice(0, 160)}`);
     await shot(page, `guided-step2-theme-${w}`);
     await page.click('[data-testid="ai-idea"] >> nth=0').catch(async () => {
       await page.click('[data-testid="ai-more-toggle"]');
@@ -149,7 +150,7 @@ for (const w of [1440, 390]) {
     await shot(page, `manual-crossword-english-${w}`);
     await page.click('[data-testid="words-lang-es"]');
     await shot(page, `manual-crossword-spanish-${w}`);
-    // Create with AI for crosswords: step 1 is the same words language (already Spanish via the toggle), answers come back Spanish, clues English.
+    // Create with AI for crosswords: step 1 is the same book language (already Spanish via the toggle).
     await page.click('[data-testid="choose-ai"]');
     await page.waitForSelector('[data-testid="ai-guided"]');
     if ((await checked(page, "ai-words-es")) !== "true") fail(`${w}: crossword guided step is not in sync with the toggle`);
@@ -163,8 +164,32 @@ for (const w of [1440, 390]) {
     await page.waitForSelector('[data-testid="ai-continue"]', { timeout: 60000 });
     const cwBody = await page.textContent("body");
     if (!/CORAZÓN|NIÑO|CAFÉ/.test(cwBody)) fail(`${w}: crossword AI answers are not Spanish with accents`);
-    if (!/Spanish word with \d+ letters/.test(cwBody)) fail(`${w}: crossword clues should stay English`);
+    if (!/Órgano que bombea|Chico joven|Bebida caliente|¿Ave del hielo/.test(cwBody)) fail(`${w}: crossword AI clues should be Spanish`);
+    if (/Spanish word with \d+ letters/.test(cwBody) || /Heart, in Spanish/.test(cwBody)) fail(`${w}: crossword AI clues came back in English`);
     await shot(page, `ai-check-crossword-spanish-${w}`);
+    await ctx.close();
+  }
+
+  // ---- Sudoku: Book language guided step (grids stay numbers; book text will be Spanish)
+  {
+    const { page, ctx } = await open(w, "/sudoku");
+    await page.waitForSelector('[data-testid="words-language-toggle"], [data-testid="choose-ai"]');
+    const toggle = await page.$('[data-testid="words-language-toggle"]');
+    if (!toggle) fail(`${w}: sudoku is missing the Book language toggle`);
+    else if ((await checked(page, "words-lang-en")) !== "true") fail(`${w}: sudoku English is not the default`);
+    await shot(page, `manual-sudoku-english-${w}`);
+    await page.click('[data-testid="words-lang-es"]');
+    await shot(page, `manual-sudoku-spanish-${w}`);
+    const ai = await page.$('[data-testid="choose-ai"]');
+    if (ai) {
+      await page.click('[data-testid="choose-ai"]');
+      await page.waitForSelector('[data-testid="ai-guided"]');
+      const t = await page.textContent('[data-testid="ai-guided"]');
+      if (!t.includes("Book language") || !/1 of 4/.test(t)) fail(`${w}: sudoku guided is not the 4-step Book language flow`);
+      if ((await checked(page, "ai-words-es")) !== "true") fail(`${w}: sudoku guided step is not in sync with the toggle`);
+      if (!t.includes("The puzzles stay numbers")) fail(`${w}: sudoku cards should say the puzzles stay numbers`);
+      await shot(page, `guided-sudoku-spanish-${w}`);
+    } else fail(`${w}: sudoku Create with AI is missing`);
     await ctx.close();
   }
 }
