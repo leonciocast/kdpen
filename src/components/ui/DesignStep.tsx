@@ -387,8 +387,8 @@ export default function DesignStep({ tool, api, buildSample, listName, shapeStat
           flow.setSub("customize");
         }}
         options={[
-          { value: "keep", title: "Use it as it is", text: "Go straight to creating your book. You can come back and change the design any time.", icon: <BsCheck2Circle />, testId: "design-keep", badge: "Recommended", cta: "Continue to export" },
-          { value: "custom", title: "Customize it", text: "Change the header, fonts, grid style, colours, page numbers and more, with a live preview. You can save it for next time.", icon: <BsSliders />, testId: "design-customize", cta: "Customize" },
+          { value: "keep", title: "Use it as it is", text: "Go straight to creating your book. You can come back and change the design any time.", icon: <BsCheck2Circle />, tone: "primary" as const, testId: "design-keep", badge: "Recommended", cta: "Continue to export" },
+          { value: "custom", title: "Customize it", text: "Change the header, fonts, grid style, colours, page numbers and more, with a live preview. You can save it for next time.", icon: <BsSliders />, tone: "slate" as const, testId: "design-customize", cta: "Customize" },
         ]}
       />
     ),

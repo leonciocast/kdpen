@@ -169,8 +169,12 @@ export function QuestionFlow({ questions, flow, stageLabel }: { questions: Quest
   );
 }
 
+/** Accent colour of a choice card (card contrast pass); the colours live in booktol.css. */
+export type ChoiceTone = "primary" | "secondary" | "warning" | "success" | "error" | "slate";
+
 export interface ChoiceOption<T extends string> {
   value: T;
+  tone?: ChoiceTone;
   title: React.ReactNode;
   text: React.ReactNode;
   icon: React.ReactNode;
@@ -187,16 +191,18 @@ export function ChoiceCards<T extends string>({ options, value, onPick, cols = 2
       {options.map((o) => {
         const sel = value === o.value;
         return (
-          <button key={o.value} type="button" role="radio" aria-checked={sel} className={`pg-choice-card ${sel ? "selected" : ""} ${o.badge ? "featured" : ""}`} onClick={() => onPick(o.value)} data-testid={o.testId} disabled={o.disabled}>
+          <button key={o.value} type="button" role="radio" aria-checked={sel} className={`pg-choice-card ${sel ? "selected" : ""} ${o.badge ? "featured" : ""}`} onClick={() => onPick(o.value)} data-testid={o.testId} data-tone={o.tone ?? "primary"} disabled={o.disabled}>
             <span className="d-flex justify-content-between align-items-start w-100">
               <span className="pg-icon-badge">{o.icon}</span>
-              {sel ? (
-                <span className="pg-choice-check">
-                  <BsCheckCircleFill /> Selected
-                </span>
-              ) : (
-                o.badge && <span className="pg-rec-badge">{o.badge}</span>
-              )}
+              <span className="pg-choice-flags">
+                {o.badge && <span className="pg-rec-badge">{o.badge}</span>}
+                {sel && (
+                  <span className="pg-choice-check">
+                    <BsCheckCircleFill aria-hidden="true" />
+                    <span className="visually-hidden">Selected</span>
+                  </span>
+                )}
+              </span>
             </span>
             <span className="pg-choice-title">{o.title}</span>
             <span className="pg-choice-text">{o.text}</span>

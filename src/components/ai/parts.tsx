@@ -362,7 +362,7 @@ export function AiChoiceCard({ usage, text, cta, onPick, selected, divider }: { 
         </div>
       )}
       {usedUp ? (
-        <div className="pg-choice-card ai-choice ai-choice-used" data-testid="choose-ai" aria-disabled="true">
+        <div className="pg-choice-card ai-choice ai-choice-used" data-tone="muted" data-testid="choose-ai" aria-disabled="true">
           <span className="ai-choice-top">
             <span className="pg-icon-badge">
               <SparklesIcon size={22} />
@@ -374,7 +374,7 @@ export function AiChoiceCard({ usage, text, cta, onPick, selected, divider }: { 
           <span className="pg-choice-text">You&apos;ve used this month&apos;s AI credits. They refresh on the 1st of each month.</span>
         </div>
       ) : (
-        <button type="button" role="radio" aria-checked={!!selected} className={`pg-choice-card ai-choice ${selected ? "selected" : ""}`} onClick={onPick} data-testid="choose-ai">
+        <button type="button" role="radio" aria-checked={!!selected} className={`pg-choice-card ai-choice ${selected ? "selected" : ""}`} onClick={onPick} data-tone="success" data-testid="choose-ai">
           <span className="ai-choice-top">
             <span className="pg-icon-badge">
               <SparklesIcon size={22} />

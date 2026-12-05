@@ -15,10 +15,10 @@ const MODE_MIX: Record<PlanMode, Design["shape"]["mix"]> = { one: "one", surpris
 export function planOptions(tool: ToolKind): ChoiceOption<PlanMode>[] {
   const noun = tool === "sudoku" ? "frame" : "shape";
   return [
-    { value: "one", title: `One ${noun} for the whole book`, text: `Every puzzle uses the same ${noun}. Classic, calm and consistent.`, icon: <BsSquare />, testId: "plan-one", cta: `Pick the ${noun}` },
-    { value: "surprise", title: "Surprise me: every page different", text: `Each puzzle gets a different ${noun}, picked at random from all categories. Shuffle until you love it.`, icon: <BsStars />, testId: "plan-surprise", badge: "Fun", cta: "See my lineup" },
-    { value: "pick", title: "Random from categories I choose", text: `Tick one or more categories, like Animals and Food. Each puzzle gets a different ${noun} from them.`, icon: <BsCollection />, testId: "plan-pick", cta: "Choose categories" },
-    { value: "manual", title: "Pick page by page", text: `Choose the exact ${noun} for every puzzle yourself, with quick helpers for big books.`, icon: <BsHandIndexThumb />, testId: "plan-manual", cta: "Start picking" },
+    { value: "one", title: `One ${noun} for the whole book`, text: `Every puzzle uses the same ${noun}. Classic, calm and consistent.`, icon: <BsSquare />, tone: "primary", testId: "plan-one", cta: `Pick the ${noun}` },
+    { value: "surprise", title: "Surprise me: every page different", text: `Each puzzle gets a different ${noun}, picked at random from all categories. Shuffle until you love it.`, icon: <BsStars />, tone: "secondary", testId: "plan-surprise", badge: "Fun", cta: "See my lineup" },
+    { value: "pick", title: "Random from categories I choose", text: `Tick one or more categories, like Animals and Food. Each puzzle gets a different ${noun} from them.`, icon: <BsCollection />, tone: "warning", testId: "plan-pick", cta: "Choose categories" },
+    { value: "manual", title: "Pick page by page", text: `Choose the exact ${noun} for every puzzle yourself, with quick helpers for big books.`, icon: <BsHandIndexThumb />, tone: "slate", testId: "plan-manual", cta: "Start picking" },
   ];
 }
 

@@ -41,6 +41,8 @@ const QUICK: { label: string; mix: SudokuMix }[] = [
   { label: "Challenge (100)", mix: { easy: 0, medium: 20, hard: 50, expert: 30 } },
 ];
 
+const QUICK_TONES = ["secondary", "primary", "warning", "error"] as const;
+
 let sample: SudokuPuzzle[] | null = null;
 const samplePuzzles = () => (sample ??= [demoSudoku(), demoSudoku(), demoSudoku(), demoSudoku()]);
 
@@ -136,8 +138,8 @@ export default function SudokuGenerator() {
             stage(0).setSub("counts");
           }}
           options={[
-            ...QUICK.map((q, i) => ({ value: q.label, title: q.label, text: mixLine(q.mix), icon: QUICK_ICONS[i], testId: `quick-${i}`, badge: i === 1 ? "Popular" : undefined })),
-            { value: "custom", title: "Choose my own numbers", text: "Set exactly how many easy, medium, hard and expert puzzles you want.", icon: <BsSliders />, testId: "quick-custom" },
+            ...QUICK.map((q, i) => ({ value: q.label, title: q.label, text: mixLine(q.mix), icon: QUICK_ICONS[i], tone: QUICK_TONES[i], testId: `quick-${i}`, badge: i === 1 ? "Popular" : undefined })),
+            { value: "custom", title: "Choose my own numbers", text: "Set exactly how many easy, medium, hard and expert puzzles you want.", icon: <BsSliders />, tone: "slate" as const, testId: "quick-custom" },
           ]}
         />
         <div className="ai-choice-wrap">

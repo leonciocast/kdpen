@@ -324,9 +324,9 @@ export default function CrossWordGenerator() {
             }}
             cols={3}
             options={[
-              { value: "paste", title: "Paste a list. I'll find the themes", text: "Paste WORD - clue lines in any format, with theme names above them. Each theme becomes its own crosswords.", icon: <BsClipboardCheck />, testId: "choose-paste", badge: "Recommended", cta: "Paste my list" },
-              { value: "type", title: "Type my clues", text: "Type each word with its clue, one per line, all in one list.", icon: <BsKeyboard />, testId: "choose-type", cta: "Type my clues" },
-              { value: "upload", title: "Upload a file", text: "Already have a list? Import a CSV with words, clues and optional themes.", icon: <BsUpload />, testId: "choose-upload", cta: "Upload a file" },
+              { value: "paste", title: "Paste a list. I'll find the themes", text: "Paste WORD - clue lines in any format, with theme names above them. Each theme becomes its own crosswords.", icon: <BsClipboardCheck />, tone: "primary" as const, testId: "choose-paste", badge: "Recommended", cta: "Paste my list" },
+              { value: "type", title: "Type my clues", text: "Type each word with its clue, one per line, all in one list.", icon: <BsKeyboard />, tone: "secondary" as const, testId: "choose-type", cta: "Type my clues" },
+              { value: "upload", title: "Upload a file", text: "Already have a list? Import a CSV with words, clues and optional themes.", icon: <BsUpload />, tone: "warning" as const, testId: "choose-upload", cta: "Upload a file" },
             ]}
           />
           <div className="ai-choice-wrap">

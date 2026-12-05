@@ -51,7 +51,7 @@ export default function StepPlace({ puzzles, active, setActive, updateActive, au
           value={null}
           onPick={pick}
           cols={1}
-          options={[{ value: "auto", title: "Place all words for me", text: "Every puzzle is built and filled using your settings, even for 10,000+ words. Takes a few seconds.", icon: <BsLightningCharge />, testId: "mode-auto", badge: "Recommended", cta: "Place them for me" }]}
+          options={[{ value: "auto", title: "Place all words for me", text: "Every puzzle is built and filled using your settings, even for 10,000+ words. Takes a few seconds.", icon: <BsLightningCharge />, tone: "primary" as const, testId: "mode-auto", badge: "Recommended", cta: "Place them for me" }]}
         />
         <details className="pg-advanced" data-testid="placement-advanced">
           <summary>
@@ -62,7 +62,7 @@ export default function StepPlace({ puzzles, active, setActive, updateActive, au
             value={null}
             onPick={pick}
             cols={1}
-            options={[{ value: "manual", title: "Place words myself", text: "Advanced: choose where each word goes and which way it runs, with a live preview. Any direction is allowed.", icon: <BsHandIndexThumb />, testId: "mode-manual", cta: "Place them myself" }]}
+            options={[{ value: "manual", title: "Place words myself", text: "Advanced: choose where each word goes and which way it runs, with a live preview. Any direction is allowed.", icon: <BsHandIndexThumb />, tone: "slate" as const, testId: "mode-manual", cta: "Place them myself" }]}
           />
         </details>
         {puzzles.length > 0 && (
