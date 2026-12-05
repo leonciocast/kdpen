@@ -25,6 +25,8 @@ import type { FontData } from "@/lib/print/fonts";
 import SudokuGrid from "./SudokuGrid";
 import { AiChoiceCard } from "@/components/ai/parts";
 import { useSudokuAi } from "@/components/ai/SudokuAi";
+import { WordsLanguageToggle, useWordsLanguage } from "@/components/ui/WordsLanguage";
+import { bookCopy } from "@/lib/bookCopy";
 
 const STEPS = [{ label: "Choose puzzles" }, { label: "Review & solution" }, { label: "Design" }, { label: "Export book" }];
 const DIFF_TEXT: Record<SudokuDifficulty, string> = {
@@ -56,6 +58,7 @@ export default function SudokuGenerator() {
   const [showSolution, setShowSolution] = useState(false);
   const [running, setRunning] = useState<{ progress: Progress | null; cancel: () => void } | null>(null);
   const designApi = useDesign("sudoku");
+  const { lang } = useWordsLanguage("sudoku");
 
   const total = SUDOKU_DIFFICULTIES.reduce((n, d) => n + mix[d], 0);
   const setCount = (d: SudokuDifficulty, v: number) => {
@@ -95,9 +98,19 @@ export default function SudokuGenerator() {
   const sampleBuilder = (design: Design, fonts: FontData, focus = 0) => {
     const at = Math.max(0, Math.min(focus, puzzles.length - 2));
     const items = puzzles.length >= 2 ? withShapes(design, puzzles).slice(at, at + 4) : withShapes(design, samplePuzzles());
-    return buildSudokuBook(items, { firstNumber: puzzles.length >= 2 ? at + 1 : 1, trim: "8.5x11", bleed: false, frontMatter: { ...DEFAULT_FRONT_MATTER, title: "Sudoku Puzzle Book", subtitle: "Puzzles with Solutions" }, extras: { ...DEFAULT_EXTRAS, notesPages: 0, padWithNotes: false }, design, puzzlesPerPage: 2, answersPerPage: 4, padForKdp: false }, fonts);
+    const t = bookCopy(lang);
+    return buildSudokuBook(items, { firstNumber: puzzles.length >= 2 ? at + 1 : 1, trim: "8.5x11", bleed: false, frontMatter: { ...DEFAULT_FRONT_MATTER, title: t.defaultTitle.sudoku, subtitle: t.defaultSubtitle.sudoku }, extras: { ...DEFAULT_EXTRAS, notesPages: 0, padWithNotes: false }, design, puzzlesPerPage: 2, answersPerPage: 4, padForKdp: false, lang }, fonts);
   };
-  const subtitle = levels > 1 ? "Easy to Hard Puzzles with Solutions" : `${capitalize(puzzles[0]?.difficulty ?? "easy")} Puzzles with Solutions`;
+  const tCopy = bookCopy(lang);
+  const firstDiff = puzzles[0]?.difficulty ?? "easy";
+  const subtitle =
+    levels > 1
+      ? lang === "es"
+        ? "Pasatiempos de fácil a difícil, con soluciones"
+        : "Easy to Hard Puzzles with Solutions"
+      : lang === "es"
+        ? `Pasatiempos ${tCopy.difficulty[firstDiff as "easy" | "medium" | "hard"] ?? firstDiff}, con soluciones`
+        : `${tCopy.difficulty[firstDiff as "easy" | "medium" | "hard"] ?? capitalize(firstDiff)} Puzzles with Solutions`;
 
   const mixKey = JSON.stringify(mix);
   const presetOf = QUICK.find((q) => JSON.stringify(q.mix) === mixKey);
@@ -256,13 +269,13 @@ export default function SudokuGenerator() {
       <ToolHeader tool="sudoku" />
       <Stepper steps={STEPS} current={step} maxReachable={puzzles.length ? 3 : 0} onSelect={goTo} />
       <div className="pg-card pg-wizard-card">
-        {step === 0 && <QuestionFlow flow={stage(0)} questions={chooseQs} />}
-        {step === 1 && <QuestionFlow flow={stage(1)} questions={reviewQs} />}
+        {step === 0 && <QuestionFlow flow={stage(0)} questions={chooseQs.map((q) => (q.key === "ai" || q.key === "ai-check" ? { ...q, toolbar: null } : q))} toolbar={<WordsLanguageToggle tool="sudoku" />} />}
+        {step === 1 && <QuestionFlow flow={stage(1)} questions={reviewQs} toolbar={<WordsLanguageToggle tool="sudoku" />} />}
         {step === 2 && <DesignStep tool="sudoku" api={designApi} buildSample={sampleBuilder} flow={stage(2)} planList={planList} />}
         {step === 3 && (
           <BookExport
             tool="sudoku"
-            toolDefaults={{ title: "Sudoku Puzzle Book", subtitle }}
+            toolDefaults={{ title: bookCopy(lang).defaultTitle.sudoku, subtitle: subtitle || bookCopy(lang).defaultSubtitle.sudoku }}
             itemNoun="puzzle"
             itemCount={puzzles.length}
             sectionCount={Math.max(0, levels - 1)}

@@ -4,6 +4,7 @@ import type { Placement } from "./engine";
 import { LIMITS } from "../limits";
 import { suggestGridSize } from "./difficulty";
 import { gridForm } from "./engine";
+import { bookCopy, type BookLang } from "../bookCopy";
 
 export interface WordEntry {
   word: string;
@@ -27,6 +28,8 @@ export interface SplitOptions {
   size: number | "auto";
   density: number;
   groupByTheme: boolean;
+  /** Default untitled puzzles use "Puzzle N" / "Pasatiempo N". */
+  lang?: BookLang;
 }
 
 /** Split `n` items into chunks of at most `per`, keeping chunk sizes balanced (no tiny last chunk). */
@@ -66,5 +69,6 @@ export function splitIntoPuzzles(entries: WordEntry[], opts: SplitOptions): Puzz
       specs.push({ title, theme, words: chunk, size });
     });
   }
-  return specs.map((s, i) => ({ ...s, title: s.title || `Puzzle ${i + 1}` }));
+  const titleOf = bookCopy(opts.lang ?? "en").puzzleTitle;
+  return specs.map((s, i) => ({ ...s, title: s.title || titleOf(i + 1) }));
 }

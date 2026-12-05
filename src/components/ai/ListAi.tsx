@@ -124,7 +124,7 @@ export function useListAi({ tool, flow, wordsPerPuzzle, maxLetters, keep, level:
   const path = cw ? "/api/ai/crossword/words" : "/api/ai/word-search/words";
   const per1 = cw ? 10 : 8;
 
-  const body = (more: object) => (cw ? { theme: theme.trim(), audience, ...extra, wordsPerPuzzle: per, level, wordsLanguage: lang, ...more } : { theme: theme.trim(), audience, ...extra, wordsPerPuzzle: per, maxLetters: letters, level, wordsLanguage: lang, ...more });
+  const body = (more: object) => (cw ? { theme: theme.trim(), audience, ...extra, wordsPerPuzzle: per, level, bookLanguage: lang, wordsLanguage: lang, ...more } : { theme: theme.trim(), audience, ...extra, wordsPerPuzzle: per, maxLetters: letters, level, bookLanguage: lang, wordsLanguage: lang, ...more });
   /** One answer → tidy, de-duplicated items. */
   const itemsOf = (p?: WordsAnswer["puzzles"][number]) => {
     const seen = new Set<string>();
@@ -146,7 +146,7 @@ export function useListAi({ tool, flow, wordsPerPuzzle, maxLetters, keep, level:
         step(0);
         let id = runId;
         let titles: string[];
-        const plan = await aiPost<{ puzzleTitles: string[]; title?: string; intro?: string }>("/api/ai/plan", { tool, theme: theme.trim(), audience, ...extra, puzzleCount: count, runId: id }, signal);
+        const plan = await aiPost<{ puzzleTitles: string[]; title?: string; intro?: string }>("/api/ai/plan", { tool, theme: theme.trim(), audience, ...extra, puzzleCount: count, bookLanguage: lang, runId: id }, signal);
         id = plan.runId ?? id;
         started(id);
         titles = plan.puzzleTitles.slice(0, count);

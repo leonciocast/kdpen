@@ -11,7 +11,8 @@ import { Look, drawCheckbox, drawFrame, drawFrameShadow, drawListBox, drawOutlin
 import { shapeOutline } from "../shapes/shapes";
 import { tint } from "../design/color";
 import { DEFAULT_DESIGN } from "../design/templates";
-import { Design, TOOL_HEADER } from "../design/types";
+import { Design } from "../design/types";
+import { bookCopy, type BookLang } from "../bookCopy";
 
 export interface CrosswordItem {
   cw: Crossword;
@@ -33,6 +34,8 @@ export interface CrosswordBookOptions {
   slots?: Slot[];
   /** Number of the first crossword (design preview of a later puzzle). */
   firstNumber?: number;
+  /** Language of everything printed in the book. The app UI stays English. */
+  lang?: BookLang;
 }
 
 /** Outline around a crossword (cell units, grid origin at 0,0) and its drawing extent. */
@@ -97,7 +100,7 @@ export function drawCrosswordGrid(pdf: jsPDF, look: Look, cw: Crossword, x: numb
 }
 
 /** Clue columns; returns the height used. Draws only when draw=true. */
-function clueColumns(pdf: jsPDF, look: Look, cw: Crossword, x: number, y: number, w: number, size: number, draw: boolean): number {
+function clueColumns(pdf: jsPDF, look: Look, cw: Crossword, x: number, y: number, w: number, size: number, draw: boolean, lang: BookLang = "en"): number {
   const { across, down } = clueLists(cw);
   const checkbox = look.design.list.checkbox;
   const lf = look.font(look.design.fonts.list);
@@ -107,8 +110,8 @@ function clueColumns(pdf: jsPDF, look: Look, cw: Crossword, x: number, y: number
   const leading = size * 1.35;
   let maxH = 0;
   [
-    { title: "ACROSS", list: across, cx: x },
-    { title: "DOWN", list: down, cx: x + colW + gap },
+    { title: bookCopy(lang).across, list: across, cx: x },
+    { title: bookCopy(lang).down, list: down, cx: x + colW + gap },
   ].forEach(({ title, list, cx }) => {
     let cy = y;
     pdf.setFont(hf, "bold");
@@ -139,15 +142,15 @@ function clueColumns(pdf: jsPDF, look: Look, cw: Crossword, x: number, y: number
   return maxH;
 }
 
-function puzzlePage(it: CrosswordItem, number: number, headerText: string): PageRenderer {
+function puzzlePage(it: CrosswordItem, number: number, headerText: string, lang: BookLang = "en"): PageRenderer {
   return (ctx: PageContext) => {
     const { pdf, box, s, look } = ctx;
     const top = heading(ctx, headerText, number, it.title) + 6 * s;
     let size = 10.5 * s * look.design.fonts.listScale;
-    let cluesH = clueColumns(pdf, look, it.cw, box.x, 0, box.w - 16, size, false);
+    let cluesH = clueColumns(pdf, look, it.cw, box.x, 0, box.w - 16, size, false, lang);
     while (cluesH > box.h * 0.46 && size > 6.5) {
       size -= 0.5;
-      cluesH = clueColumns(pdf, look, it.cw, box.x, 0, box.w - 16, size, false);
+      cluesH = clueColumns(pdf, look, it.cw, box.x, 0, box.w - 16, size, false, lang);
     }
     const lpad = listBoxPad(look);
     const geo = cwGeometry(it.cw);
@@ -158,7 +161,7 @@ function puzzlePage(it: CrosswordItem, number: number, headerText: string): Page
     let cell = cellFor();
     while (cell < 14 * s && size > 6.5) {
       size -= 0.5;
-      cluesH = clueColumns(pdf, look, it.cw, box.x, 0, box.w - 16, size, false);
+      cluesH = clueColumns(pdf, look, it.cw, box.x, 0, box.w - 16, size, false, lang);
       cell = cellFor();
     }
     const gw = cell * extW;
@@ -170,14 +173,14 @@ function puzzlePage(it: CrosswordItem, number: number, headerText: string): Page
     const cy = top + gh + 26 * s + lpad;
     panel(pdf, { x: box.x, y: cy - 16 * s - lpad, w: box.w, h: cluesH + 16 * s + lpad * 2 }, look, 10);
     drawListBox(pdf, { x: box.x + 2, y: cy - 16 * s - lpad + 2, w: box.w - 4, h: cluesH + 16 * s + lpad * 2 - 4 }, look);
-    clueColumns(pdf, look, it.cw, box.x + 8 + lpad, cy, box.w - 16 - lpad * 2, size, true);
+    clueColumns(pdf, look, it.cw, box.x + 8 + lpad, cy, box.w - 16 - lpad * 2, size, true, lang);
   };
 }
 
-function answerPage(items: { it: CrosswordItem; number: number }[], first: boolean, per: number): PageRenderer {
+function answerPage(items: { it: CrosswordItem; number: number }[], first: boolean, per: number, lang: BookLang = "en"): PageRenderer {
   return (ctx: PageContext) => {
     const { pdf, box, s, look } = ctx;
-    const top = first ? heading(ctx, "SOLUTIONS") + 4 * s : box.y;
+    const top = first ? heading(ctx, bookCopy(lang).solutions) + 4 * s : box.y;
     const cols = per <= 2 ? 1 : 2;
     const rows = per === 1 ? 1 : per === 2 ? 2 : per === 4 ? 2 : 3;
     const gap = 18 * s;
@@ -209,59 +212,64 @@ const DEMO: ClueEntry[] = [
   { answer: "LEMON", clue: "Sour yellow fruit" },
 ];
 
-export function crosswordHowTo(): PageRenderer {
+const DEMO_ES: ClueEntry[] = [
+  { answer: "CASA", clue: "Donde uno vive" },
+  { answer: "SOL", clue: "Astro que nos da luz de día" },
+  { answer: "MESA", clue: "Mueble en el que se come" },
+  { answer: "LUNA", clue: "Brilla en el cielo de noche" },
+];
+
+export function crosswordHowTo(lang: BookLang = "en"): PageRenderer {
   return (ctx: PageContext) => {
     const { pdf, box, s, look } = ctx;
-    let y = heading(ctx, "HOW TO PLAY") + 10 * s;
+    const t = bookCopy(lang);
+    let y = heading(ctx, t.howToPlay) + 10 * s;
     panel(pdf, { x: box.x - 8, y: y - 8, w: box.w + 16, h: box.y + box.h - y }, look, 12);
     pdf.setFont(SANS, "normal");
     pdf.setTextColor(25, 25, 25);
-    y = paragraph(pdf, "Read each clue and write the answer in the squares that start at the matching number, one letter per square. ACROSS answers run left to right; DOWN answers run top to bottom. The number in brackets tells you how many letters the answer has.", box.x, y + 4 * s, box.w, 12 * s, 18 * s) + 14 * s;
-    const cw = generateCrossword(DEMO, mulberry32(11), 30);
+    y = paragraph(pdf, t.cwHowTo, box.x, y + 4 * s, box.w, 12 * s, 18 * s) + 14 * s;
+    const cw = generateCrossword(lang === "es" ? DEMO_ES : DEMO, mulberry32(11), 30);
     const cell = Math.min(26 * s, (box.w * 0.5) / Math.max(1, cw.width));
     const gx = box.x + box.w - cw.width * cell;
     const first = cw.placements.find((p) => p.across) ?? cw.placements[0];
     const filled = new Set<string>();
     if (first) for (let i = 0; i < first.letters.length; i++) filled.add(first.across ? `${first.row},${first.col + i}` : `${first.row + i},${first.col}`);
     drawCrosswordGrid(pdf, look, cw, gx, y, cell, false, filled);
-    clueColumns(pdf, look, cw, box.x, y + 12 * s, box.w - cw.width * cell - 20, 10 * s, true);
+    clueColumns(pdf, look, cw, box.x, y + 12 * s, box.w - cw.width * cell - 20, 10 * s, true, lang);
     y += Math.max(cw.height * cell, 120 * s) + 26 * s;
     pdf.setFont(SANS, "normal");
-    const tips = [
-      "Start with the clues you are sure about: their letters help with the crossing answers.",
-      "Phrases are written without spaces or hyphens.",
-      "Work in pencil so you can change your mind.",
-    ];
-    for (const t of tips) {
+    const tips = t.cwTips;
+    for (const tip of tips) {
       paint.fill(pdf, look.accent);
       pdf.circle(box.x + 4, y - 3 * s, 2 * s, "F");
-      y = paragraph(pdf, t, box.x + 14, y, box.w - 14, 11.5 * s, 16 * s) + 6 * s;
+      y = paragraph(pdf, tip, box.x + 14, y, box.w - 14, 11.5 * s, 16 * s) + 6 * s;
     }
     pdf.setFont(look.font(look.design.fonts.heading), "bold");
     pdf.setFontSize(12 * s);
     paint.textColor(pdf, look.ink);
-    pdf.text(`Solutions start on page ${ctx.solutionsPage}.`, box.x + box.w / 2, box.y + box.h - 10 * s, { align: "center" });
+    pdf.text(t.solutionsStart(ctx.solutionsPage), box.x + box.w / 2, box.y + box.h - 10 * s, { align: "center" });
     pdf.setTextColor(0, 0, 0);
   };
 }
 
-export function crosswordContent(items: CrosswordItem[], design: Design = DEFAULT_DESIGN, answersPerPage = 2, firstNumber = 1): BookContent {
-  const headerText = design.header.text.trim() || TOOL_HEADER.crossword;
-  const pages: PageRenderer[] = items.map((it, i) => puzzlePage(it, firstNumber + i, headerText));
+export function crosswordContent(items: CrosswordItem[], design: Design = DEFAULT_DESIGN, answersPerPage = 2, firstNumber = 1, lang: BookLang = "en"): BookContent {
+  const t = bookCopy(lang);
+  const headerText = design.header.text.trim() || t.header.crossword;
+  const pages: PageRenderer[] = items.map((it, i) => puzzlePage(it, firstNumber + i, headerText, lang));
   const sections: Section[] = [];
   const themed = items.some((i) => i.theme);
-  if (!themed) sections.push({ title: "Crosswords", index: 0 });
+  if (!themed) sections.push({ title: t.sectionTitle.crossword, index: 0 });
   let last: string | undefined;
   items.forEach((it, i) => {
     if (themed && it.theme !== last) {
-      sections.push({ title: it.theme || "More crosswords", index: i });
+      sections.push({ title: it.theme || t.morePuzzles, index: i });
       last = it.theme;
     }
   });
   const solutionsIndex = pages.length;
-  for (let i = 0; i < items.length; i += answersPerPage) pages.push(answerPage(items.slice(i, i + answersPerPage).map((it, k) => ({ it, number: firstNumber + i + k })), i === 0, answersPerPage));
-  sections.push({ title: "Solutions", index: solutionsIndex });
-  return { pages, sections, solutionsIndex, howTo: crosswordHowTo(), titleDetail: `${items.length} Crossword Puzzle${items.length === 1 ? "" : "s"}` };
+  for (let i = 0; i < items.length; i += answersPerPage) pages.push(answerPage(items.slice(i, i + answersPerPage).map((it, k) => ({ it, number: firstNumber + i + k })), i === 0, answersPerPage, lang));
+  sections.push({ title: t.solutionsToc, index: solutionsIndex });
+  return { pages, sections, solutionsIndex, howTo: crosswordHowTo(lang), howToTitle: t.howToToc, titleDetail: t.titleDetail(items.length, "crossword") };
 }
 
 export function buildCrosswordBook(items: CrosswordItem[], opts: CrosswordBookOptions, fonts: FontData): RenderedBook {
@@ -273,7 +281,9 @@ export function buildCrosswordBook(items: CrosswordItem[], opts: CrosswordBookOp
     frontMatter: opts.frontMatter,
     extras: opts.extras,
     design,
-    content: crosswordContent(items, design, opts.answersPerPage ?? 2, opts.firstNumber ?? 1),
+    content: crosswordContent(items, design, opts.answersPerPage ?? 2, opts.firstNumber ?? 1, opts.lang ?? "en"),
+    lang: opts.lang ?? "en",
+    tool: "crossword",
     padForKdp: opts.padForKdp,
     fonts,
     volume: opts.volume,

@@ -5,6 +5,14 @@
 import { z } from "zod";
 import { LIMITS } from "@/lib/limits";
 
+/** Prefer bookLanguage; copy a legacy wordsLanguage value when bookLanguage is omitted. */
+const liftBookLang = (raw: unknown) => {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const o = { ...(raw as Record<string, unknown>) };
+  if (o.bookLanguage == null && (o.wordsLanguage === "en" || o.wordsLanguage === "es")) o.bookLanguage = o.wordsLanguage;
+  return o;
+};
+
 const theme = z.string().trim().min(2).max(120);
 const audience = z.enum(["kids", "tweens", "teens", "adults", "seniors"]).default("adults");
 /** Guided prompt step 2: an optional reader in the member's words, and a tone. */
@@ -26,7 +34,7 @@ const runFields = {
 };
 
 // ------------------------------------------------------------ book plan (word search, crossword)
-export const PlanRequest = z.object({
+export const PlanRequest = z.preprocess(liftBookLang, z.object({
   ...runFields,
   tool: z.enum(["word-search", "crossword"]),
   theme,
@@ -36,7 +44,11 @@ export const PlanRequest = z.object({
   puzzleCount: z.number().int().min(1).max(200),
   /** Recent titles to steer away from. */
   avoid: z.array(z.string().trim().max(80)).max(10).default([]),
-});
+  /** Language of everything printed in the book (titles, headings, instructions, words and clues). The app UI stays English. */
+  bookLanguage: z.enum(["en", "es"]).default("en"),
+  /** @deprecated Alias of bookLanguage, still accepted from older clients. */
+  wordsLanguage: z.enum(["en", "es"]).optional(),
+}));
 export type PlanRequest = z.infer<typeof PlanRequest>;
 
 export const BookPlan = z.object({
@@ -50,7 +62,7 @@ export type BookPlan = z.infer<typeof BookPlan>;
 
 // ------------------------------------------------------------ word search word lists
 export const WORDS_PER_CALL = 20;
-export const WordListsRequest = z.object({
+export const WordListsRequest = z.preprocess(liftBookLang, z.object({
   ...runFields,
   theme,
   audience,
@@ -61,9 +73,11 @@ export const WordListsRequest = z.object({
   wordsPerPuzzle: z.number().int().min(8).max(Math.min(30, LIMITS.maxWordsPerPuzzle)).default(16),
   maxLetters: z.number().int().min(5).max(15).default(12),
   level,
-  /** Language of the puzzle words only (titles, themes and clues stay English). */
-  wordsLanguage: z.enum(["en", "es"]).default("en"),
-});
+  /** Language of everything printed in the book (titles, headings, instructions, words and clues). The app UI stays English. */
+  bookLanguage: z.enum(["en", "es"]).default("en"),
+  /** @deprecated Alias of bookLanguage, still accepted from older clients. */
+  wordsLanguage: z.enum(["en", "es"]).optional(),
+}));
 export type WordListsRequest = z.infer<typeof WordListsRequest>;
 
 export const WordLists = z.object({
@@ -73,7 +87,7 @@ export type WordLists = z.infer<typeof WordLists>;
 
 // ------------------------------------------------------------ crossword words + clues
 export const CROSSWORDS_PER_CALL = 5;
-export const CrosswordWordsRequest = z.object({
+export const CrosswordWordsRequest = z.preprocess(liftBookLang, z.object({
   ...runFields,
   theme,
   audience,
@@ -83,9 +97,11 @@ export const CrosswordWordsRequest = z.object({
   /** Candidate answers per puzzle (the layout engine may leave a few out). */
   wordsPerPuzzle: z.number().int().min(10).max(LIMITS.maxCluesPerCrossword).default(20),
   level,
-  /** Language of the crossword answers only (clues, titles and themes stay English). */
-  wordsLanguage: z.enum(["en", "es"]).default("en"),
-});
+  /** Language of everything printed in the book (titles, headings, instructions, words and clues). The app UI stays English. */
+  bookLanguage: z.enum(["en", "es"]).default("en"),
+  /** @deprecated Alias of bookLanguage, still accepted from older clients. */
+  wordsLanguage: z.enum(["en", "es"]).optional(),
+}));
 export type CrosswordWordsRequest = z.infer<typeof CrosswordWordsRequest>;
 
 const entry = z.object({ answer: z.string().trim().min(1).max(40), clue: z.string().trim().min(1).max(200) });
@@ -108,7 +124,7 @@ export const ClueCheck = z.object({
 export type ClueCheck = z.infer<typeof ClueCheck>;
 
 // ------------------------------------------------------------ sudoku front matter
-export const SudokuFrontMatterRequest = z.object({
+export const SudokuFrontMatterRequest = z.preprocess(liftBookLang, z.object({
   ...runFields,
   theme,
   audience,
@@ -116,7 +132,11 @@ export const SudokuFrontMatterRequest = z.object({
   difficulty: z.enum(["easy", "medium", "hard", "mixed"]).default("mixed"),
   reader,
   tone: z.enum(["warm", "playful", "calm", "classic", "educational"]).default("warm"),
-});
+  /** Language of everything printed in the book (titles, headings, instructions, words and clues). The app UI stays English. */
+  bookLanguage: z.enum(["en", "es"]).default("en"),
+  /** @deprecated Alias of bookLanguage, still accepted from older clients. */
+  wordsLanguage: z.enum(["en", "es"]).optional(),
+}));
 export type SudokuFrontMatterRequest = z.infer<typeof SudokuFrontMatterRequest>;
 
 export const SudokuFrontMatter = z.object({

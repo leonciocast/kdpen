@@ -1,6 +1,7 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { DEFAULT_FRONT_MATTER, FRONT_MATTER_STORAGE_KEY, FrontMatter, parseStoredFrontMatter } from "@/lib/print/frontMatter";
+import { localizeFrontMatter, type BookLang, type BookTool } from "@/lib/bookCopy";
 
 const SHARED: (keyof FrontMatter)[] = ["author", "imprint", "year", "edition", "website", "notice"];
 
@@ -22,10 +23,11 @@ function load(sharedKey: string, toolKey: string, defaults: FrontMatter): FrontM
  * all tools; title, subtitle, ISBN and dedication are remembered per tool.
  * Only used in client-only wizard steps, so reading storage on init is safe.
  */
-export function useFrontMatter(tool: string, toolDefaults: Partial<FrontMatter>) {
+export function useFrontMatter(tool: string, toolDefaults: Partial<FrontMatter>, lang: BookLang = "en") {
+  const bookTool: BookTool = tool === "crossword" || tool === "sudoku" ? tool : "word-search";
   const sharedKey = `${FRONT_MATTER_STORAGE_KEY}.shared`;
   const toolKey = `${FRONT_MATTER_STORAGE_KEY}.${tool}`;
-  const [fm, setFm] = useState<FrontMatter>(() => load(sharedKey, toolKey, { ...DEFAULT_FRONT_MATTER, ...toolDefaults }));
+  const [fm, setFm] = useState<FrontMatter>(() => localizeFrontMatter(load(sharedKey, toolKey, { ...DEFAULT_FRONT_MATTER, ...toolDefaults }), lang, bookTool));
 
   useEffect(() => {
     try {
@@ -39,7 +41,8 @@ export function useFrontMatter(tool: string, toolDefaults: Partial<FrontMatter>)
     }
   }, [fm, sharedKey, toolKey]);
 
+  const displayed = useMemo(() => localizeFrontMatter(fm, lang, bookTool), [fm, lang, bookTool]);
   const update = useCallback((patch: Partial<FrontMatter>) => setFm((f) => ({ ...f, ...patch })), []);
   const reset = useCallback(() => setFm({ ...DEFAULT_FRONT_MATTER, ...toolDefaults }), [toolDefaults]);
-  return { fm, update, reset };
+  return { fm: displayed, update, reset };
 }

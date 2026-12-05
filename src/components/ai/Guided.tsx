@@ -5,8 +5,9 @@
  * 3 What should Booktol write? Finished steps fold into a summary with Edit. One 720px column; the
  * puzzle maker's 6-step bar, tool header and the credits side panel are hidden on these screens.
  *
- * Word search and crossword add a first step, "Words language" (page 444-2: 444:62 / 444:161 and 444:478 / 444:570):
- * four steps, with a "Words · Spanish" summary row on the later ones. Sudoku has no words, so it stays at three.
+ * Word search, crossword and Sudoku add a first step, "Book language": four steps, with a
+ * "Book language · Spanish" summary row on the later ones. Everything printed in the book follows
+ * that choice; buttons and labels in this tool stay in English.
  */
 import React, { useEffect, useRef, useState } from "react";
 import { TbAlertTriangle, TbCheck, TbChevronDown, TbChevronUp, TbCircleCheck, TbGauge, TbInfoCircle, TbLoader2, TbTrendingDown } from "react-icons/tb";
@@ -78,7 +79,7 @@ interface Props {
   onCreate: () => void;
   /** Back on step 1: the puzzle maker's step 1 with the AI option. */
   onBackOut: () => void;
-  /** Words language (word search, crossword). Present = a 4-step flow that starts with "Words language". */
+  /** Book language. Present = a 4-step flow that starts with "Book language". */
   wordsLang?: WordsLangControl;
 }
 
@@ -115,11 +116,11 @@ export function GuidedPrompt({ tool, name, g, set, writes, mix, mixHeading = tru
         <h2 className="ai-g-title">Plan your {name.toLowerCase()} book</h2>
         <p className="ai-g-lead">{total === 4 ? "Four" : "Three"} short questions. Nothing goes into your book until you check it.</p>
       </div>
-      {wordsLang && g.step > at("lang") && <StepSummary label="Words" value={WORDS_LANG_LABEL[wordsLang.value]} onEdit={() => go(at("lang") as GuidedState["step"])} testId="ai-summary-words" />}
+      {wordsLang && g.step > at("lang") && <StepSummary label="Book language" value={WORDS_LANG_LABEL[wordsLang.value]} onEdit={() => go(at("lang") as GuidedState["step"])} testId="ai-summary-words" />}
       {g.step > at("theme") && <StepSummary label="Theme" value={g.theme.trim()} onEdit={() => go(at("theme") as GuidedState["step"])} testId="ai-summary-theme" />}
       {g.step > at("reader") && <StepSummary label="Reader" value={readerValue} onEdit={() => go(at("reader") as GuidedState["step"])} testId="ai-summary-reader" />}
       <section className="ai-g-card" aria-labelledby="ai-g-step-title">
-        {cur === "lang" && wordsLang && <StepLanguage lang={wordsLang} step={g.step} total={total} />}
+        {cur === "lang" && wordsLang && <StepLanguage lang={wordsLang} step={g.step} total={total} tool={tool} />}
         {cur === "theme" && <StepTheme tool={tool} g={g} set={set} step={g.step} total={total} trendLabel={wordsLang ? "Trending now" : "Trending on Amazon"} />}
         {cur === "reader" && <StepReader g={g} set={set} step={g.step} total={total} />}
         {cur === "write" && <StepWrite writes={writes} mix={mix} mixHeading={mixHeading} usage={usage} step={g.step} total={total} />}
@@ -189,28 +190,47 @@ export function OptionPill({ label, selected, onClick, testId }: { label: string
   );
 }
 
-const LANG_TEXT: Record<WordsLang, string> = { en: "Word lists and grid answers in English.", es: "Word lists and grid answers in Spanish." };
-export const ACCENT_TIP = "In the grid, accents are left off and Ñ stays: corazón → CORAZON, niño → NIÑO. Your word list keeps the accents.";
+const LANG_TEXT: Record<"words" | "clues" | "sudoku", Record<WordsLang, string>> = {
+  words: {
+    en: "The book — titles, instructions, headings and word lists — is written in English.",
+    es: "The book — titles, instructions, headings and word lists — is written in Spanish.",
+  },
+  clues: {
+    en: "The book — titles, instructions, headings, clues and answers — is written in English.",
+    es: "The book — titles, instructions, headings, clues and answers — is written in Spanish.",
+  },
+  sudoku: {
+    en: "Titles, instructions and headings are written in English. The puzzles stay numbers.",
+    es: "Titles, instructions and headings are written in Spanish. The puzzles stay numbers.",
+  },
+};
+const LANG_HELP: Record<"words" | "clues" | "sudoku", string> = {
+  words: "Everything printed in the book follows this language. Buttons and labels in this tool stay in English.",
+  clues: "Everything printed in the book follows this language, including Across and Down (Horizontales and Verticales). Buttons and labels in this tool stay in English.",
+  sudoku: "Sudoku grids stay numbers. The rest of the printed book — title, instructions, headings and solutions — follows this language. Buttons and labels in this tool stay in English.",
+};
+export const ACCENT_TIP = "In the letter grids, accents are left off and Ñ stays: corazón → CORAZON, niño → NIÑO. Titles, clues and word lists keep the accents.";
 
-/** Step "Words language": the language of the puzzle words and grid answers only (Figma 444:62, 444:161, 444:478, 444:570). */
-function StepLanguage({ lang, step, total }: { lang: WordsLangControl; step: number; total: number }) {
+/** Step "Book language": everything printed in the book follows the language you pick. */
+function StepLanguage({ lang, step, total, tool }: { lang: WordsLangControl; step: number; total: number; tool: OppTool }) {
+  const kind = tool === "crossword" ? "clues" : tool === "sudoku" ? "sudoku" : "words";
   return (
     <>
-      <StepHeader step={step} total={total} title="Words language" sub="Pick the language for your puzzle words. Instructions and headings stay in English." />
-      <div className="ai-g-langs" role="radiogroup" aria-label="Words language">
+      <StepHeader step={step} total={total} title="Book language" sub="Pick the language for everything printed in the book. Buttons and labels in this tool stay in English." />
+      <div className="ai-g-langs" role="radiogroup" aria-label="Book language">
         {WORDS_LANGS.map((l) => {
           const on = lang.explicit && lang.value === l;
           return (
             <button key={l} type="button" role="radio" aria-checked={on} className={`ai-g-lang${on ? " on" : ""}`} onClick={() => lang.set(l)} data-testid={`ai-words-${l}`}>
               {on && <TbCircleCheck size={20} className="ai-g-lang-check" aria-hidden="true" />}
               <span className="ai-g-lang-name">{WORDS_LANG_LABEL[l]}</span>
-              <span className="ai-g-lang-text">{LANG_TEXT[l]}</span>
+              <span className="ai-g-lang-text">{LANG_TEXT[kind][l]}</span>
             </button>
           );
         })}
       </div>
-      <p className="ai-g-help">Only the puzzle words change. Instructions, headings and clues stay in English.</p>
-      {lang.explicit && lang.value === "es" && (
+      <p className="ai-g-help">{LANG_HELP[kind]}</p>
+      {lang.explicit && lang.value === "es" && tool !== "sudoku" && (
         <p className="ai-g-info" data-testid="ai-words-accent-tip">
           <TbInfoCircle size={16} aria-hidden="true" />
           <span>{ACCENT_TIP}</span>

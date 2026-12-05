@@ -141,10 +141,11 @@ export async function runJob<J extends Job>(job: J, env: JobEnv): Promise<JobRes
           },
         };
         let book: RenderedBook;
-        if (job.tool === "word-search") book = buildWordSearchBook((items as BookPuzzle[]).slice(a, b), { ...common, answersPerPage: st.answersPerPage }, fonts);
-        else if (job.tool === "crossword") book = buildCrosswordBook((items as CrosswordItem[]).slice(a, b), { ...common, answersPerPage: st.answersPerPage }, fonts);
+        const lang = job.tool === "mystery" ? "en" : (st.lang ?? "en");
+        if (job.tool === "word-search") book = buildWordSearchBook((items as BookPuzzle[]).slice(a, b), { ...common, answersPerPage: st.answersPerPage, lang }, fonts);
+        else if (job.tool === "crossword") book = buildCrosswordBook((items as CrosswordItem[]).slice(a, b), { ...common, answersPerPage: st.answersPerPage, lang }, fonts);
         else if (job.tool === "mystery") book = buildMysteryBook(items as MysteryItem[], { ...common, answersPerPage: st.answersPerPage, style: job.style }, fonts);
-        else book = buildSudokuBook((items as SudokuPuzzle[]).slice(a, b), { ...common, puzzlesPerPage: st.perPage ?? 1, answersPerPage: st.answersPerPage, pageSizes: arranged?.puzzlePageSizes }, fonts);
+        else book = buildSudokuBook((items as SudokuPuzzle[]).slice(a, b), { ...common, puzzlesPerPage: st.perPage ?? 1, answersPerPage: st.answersPerPage, pageSizes: arranged?.puzzlePageSizes, lang }, fonts);
         env.progress({ phase: "Saving PDF", done: 1, total: 1 });
         const bytes = book.pdf.output("arraybuffer");
         const suffix = of > 1 ? `_vol${v + 1}` : "";

@@ -2,7 +2,7 @@
 import type { Slot } from "../print/arrange";
 import { OUTLINE_PAD, OutlineStyle, ShapeKey, isSteppedShape, maskBox, letteredOutlines, shapeMask } from "../shapes/shapes";
 import type { jsPDF } from "jspdf";
-import { Placement, fillGrid, makePlacement, mulberry32, placementCells } from "./engine";
+import { Placement, fillGrid, generatePuzzle, makePlacement, mulberry32, placementCells } from "./engine";
 import { placementCapsule } from "./geometry";
 import { FrontMatter } from "../print/frontMatter";
 import { TrimKey } from "../print/kdp";
@@ -10,7 +10,8 @@ import { FontData } from "../print/fonts";
 import { BookContent, BookExtras, PageContext, PageRenderer, RenderedBook, Section, SANS, heading, paragraph, renderBook } from "../print/book";
 import { Look, drawArrow, drawCheckbox, drawFrame, drawFrameShadow, drawGridBody, drawList, drawListBox, drawOutline, drawOutlineBacking, layoutList, listBoxPad, panel, paint, poly, sortList } from "../design/paint";
 import { DEFAULT_DESIGN } from "../design/templates";
-import { Design, TOOL_HEADER } from "../design/types";
+import { Design } from "../design/types";
+import { bookCopy, type BookLang } from "../bookCopy";
 
 export interface BookPuzzle {
   title: string;
@@ -38,6 +39,8 @@ export interface WordSearchBookOptions {
   slots?: Slot[];
   /** Number of the first puzzle (for volumes that continue numbering). */
   firstNumber?: number;
+  /** Language of everything printed in the book. The app UI stays English. */
+  lang?: BookLang;
 }
 
 function capsuleFill(look: Look): [number, number, number] {
@@ -208,10 +211,10 @@ function puzzlePage(pz: BookPuzzle, number: number, headerText: string): PageRen
   };
 }
 
-function answersPage(puzzles: { pz: BookPuzzle; number: number }[], first: boolean, per: number): PageRenderer {
+function answersPage(puzzles: { pz: BookPuzzle; number: number }[], first: boolean, per: number, lang: BookLang = "en"): PageRenderer {
   return (ctx: PageContext) => {
     const { pdf, box, s, look } = ctx;
-    const top = first ? heading(ctx, "SOLUTIONS") + 4 * s : box.y;
+    const top = first ? heading(ctx, bookCopy(lang).solutions) + 4 * s : box.y;
     const cols = per <= 2 ? 1 : 2;
     const rows = per === 1 ? 1 : per === 2 ? 2 : per === 4 ? 2 : 3;
     const gap = 16 * s;
@@ -235,7 +238,8 @@ function answersPage(puzzles: { pz: BookPuzzle; number: number }[], first: boole
       pdf.setFont(hf, "bold");
       pdf.setFontSize(10.5 * s);
       paint.textColor(pdf, look.ink);
-      const label = pz.title && !/^Puzzle \d+$/.test(pz.title) ? `#${number}  ${pz.title}` : `Puzzle #${number}`;
+      const t = bookCopy(lang);
+      const label = pz.title && !t.isDefaultPuzzleTitle(pz.title) ? `#${number}  ${pz.title}` : t.puzzleN(number);
       pdf.text((pdf.splitTextToSize(label, slotW) as string[])[0], sx + slotW / 2, sy + 8 * s, { align: "center", baseline: "middle" });
       pdf.setTextColor(0, 0, 0);
       drawWordSearchGrid(pdf, look, pz, gx, gy, cell, { answers: true });
@@ -253,25 +257,33 @@ const DEMO: [string, number, number, "E" | "S" | "SE" | "W" | "N"][] = [
   ["GRID", 6, 7, "N"],
 ];
 
-export function demoPuzzle(): BookPuzzle {
+const DEMO_ES = ["CASA", "MESA", "SOL", "LUNA", "GATO"];
+const DEMO_ES_DIRS = ["E", "S", "SE", "NE", "W", "N"] as const;
+
+export function demoPuzzle(lang: BookLang = "en"): BookPuzzle {
+  if (lang === "es") {
+    const g = generatePuzzle([...DEMO_ES], 8, [...DEMO_ES_DIRS], mulberry32(2026), [], { lang: "es" });
+    return { title: "Ejemplo", size: 8, grid: g.grid, words: DEMO_ES, placements: g.placements };
+  }
   const placements = DEMO.map(([w, r, c, d]) => makePlacement(w, r, c, d));
   const { grid } = fillGrid(8, placements, mulberry32(2026));
   return { title: "Example", size: 8, grid, words: DEMO.map((d) => d[0]), placements };
 }
 
-export function wordSearchHowTo(checkbox: boolean): PageRenderer {
+export function wordSearchHowTo(checkbox: boolean, lang: BookLang = "en"): PageRenderer {
   return (ctx: PageContext) => {
     const { pdf, box, s, look } = ctx;
+    const t = bookCopy(lang);
     const hf = look.font(look.design.fonts.heading);
     const lf = look.font(look.design.fonts.list);
-    let y = heading(ctx, "HOW TO PLAY") + 10 * s;
+    let y = heading(ctx, t.howToPlay) + 10 * s;
     panel(pdf, { x: box.x - 8, y: y - 8, w: box.w + 16, h: box.y + box.h - y }, look, 12);
     pdf.setFont(SANS, "normal");
     pdf.setTextColor(25, 25, 25);
-    y = paragraph(pdf, "Every puzzle hides the words from its list inside the letter grid. Words run in straight lines and never bend. When you find one, draw a loop around it" + (checkbox ? " and tick its box on the list." : " and cross it off the list."), box.x, y + 4 * s, box.w, 12 * s, 18 * s) + 16 * s;
+    y = paragraph(pdf, t.wsHowTo(checkbox), box.x, y + 4 * s, box.w, 12 * s, 18 * s) + 16 * s;
 
     // Legend (left) + real mini puzzle with its solution (right)
-    const demo = demoPuzzle();
+    const demo = demoPuzzle(lang);
     const cell = Math.min(24 * s, (box.w * 0.5) / 8.6);
     const gx = box.x + box.w - cell * 8 - cell * 0.4;
     const gy = y + 6;
@@ -279,19 +291,19 @@ export function wordSearchHowTo(checkbox: boolean): PageRenderer {
     const lx = box.x;
     pdf.setFont(hf, "bold");
     pdf.setFontSize(13 * s);
-    pdf.text("Words can run:", lx, y + 10 * s);
-    const rows: [string, number, number][] = [
-      ["Across", 1, 0],
-      ["Down", 0, 1],
-      ["Diagonally", 1, 1],
-      ["Backwards or upwards", -1, 0],
+    pdf.text(t.wordsCanRun, lx, y + 10 * s);
+    const rows: [string, number, number, boolean][] = [
+      [t.wsDirections.across, 1, 0, false],
+      [t.wsDirections.down, 0, 1, false],
+      [t.wsDirections.diagonal, 1, 1, false],
+      [t.wsDirections.back, -1, 0, true],
     ];
-    rows.forEach(([label, dx, dy], i) => {
+    rows.forEach(([label, dx, dy, alsoUp], i) => {
       const ry = y + 38 * s + i * 30 * s;
       const ax = lx + 14 * s;
       const len = 11 * s;
       drawArrow(pdf, ax - dx * len, ry - dy * len, ax + dx * len, ry + dy * len, look.accent, 1.6);
-      if (label.startsWith("Backwards")) drawArrow(pdf, ax + 22 * s, ry + len, ax + 22 * s, ry - len, look.accent, 1.6);
+      if (alsoUp) drawArrow(pdf, ax + 22 * s, ry + len, ax + 22 * s, ry - len, look.accent, 1.6);
       pdf.setFont(lf, "normal");
       pdf.setFontSize(12 * s);
       pdf.setTextColor(0, 0, 0);
@@ -314,16 +326,11 @@ export function wordSearchHowTo(checkbox: boolean): PageRenderer {
     // Tips
     pdf.setFont(hf, "bold");
     pdf.setFontSize(13 * s);
-    pdf.text("Tips", box.x, y);
+    pdf.text(t.tips, box.x, y);
     y += 8 * s;
     pdf.setFont(SANS, "normal");
     pdf.setTextColor(25, 25, 25);
-    const tips = [
-      "Start with words that contain rare letters such as Q, X, Z, J or K: they are easier to spot.",
-      "Scan one row at a time for the first letter of a word, then check all eight directions around it.",
-      "Phrases are hidden without spaces or hyphens: ICE CREAM appears as ICECREAM.",
-      "Words may cross and share letters.",
-    ];
+    const tips = t.wsTips;
     for (const t of tips) {
       paint.fill(pdf, look.accent);
       pdf.circle(box.x + 4, y + 9 * s, 2 * s, "F");
@@ -332,37 +339,39 @@ export function wordSearchHowTo(checkbox: boolean): PageRenderer {
     pdf.setFont(hf, "bold");
     pdf.setFontSize(12 * s);
     paint.textColor(pdf, look.ink);
-    pdf.text(`Solutions start on page ${ctx.solutionsPage}.`, box.x + box.w / 2, box.y + box.h - 10 * s, { align: "center" });
+    pdf.text(t.solutionsStart(ctx.solutionsPage), box.x + box.w / 2, box.y + box.h - 10 * s, { align: "center" });
     pdf.setTextColor(0, 0, 0);
   };
 }
 
 // ---------------------------------------------------------------- assembly
 
-export function wordSearchContent(puzzles: BookPuzzle[], answersPerPage: number, design: Design = DEFAULT_DESIGN, firstNumber = 1): BookContent {
-  const headerText = design.header.text.trim() || TOOL_HEADER["word-search"];
+export function wordSearchContent(puzzles: BookPuzzle[], answersPerPage: number, design: Design = DEFAULT_DESIGN, firstNumber = 1, lang: BookLang = "en"): BookContent {
+  const t = bookCopy(lang);
+  const headerText = design.header.text.trim() || t.header["word-search"];
   const pages: PageRenderer[] = puzzles.map((pz, i) => puzzlePage(pz, firstNumber + i, headerText));
   const sections: Section[] = [];
   let lastTheme: string | undefined;
   const themed = puzzles.some((p) => p.theme);
-  if (!themed) sections.push({ title: "Puzzles", index: 0 });
+  if (!themed) sections.push({ title: t.sectionTitle["word-search"], index: 0 });
   puzzles.forEach((p, i) => {
     if (themed && p.theme !== lastTheme) {
-      sections.push({ title: p.theme || "More puzzles", index: i });
+      sections.push({ title: p.theme || t.morePuzzles, index: i });
       lastTheme = p.theme;
     }
   });
   const solutionsIndex = pages.length;
   for (let i = 0; i < puzzles.length; i += answersPerPage) {
-    pages.push(answersPage(puzzles.slice(i, i + answersPerPage).map((pz, k) => ({ pz, number: firstNumber + i + k })), i === 0, answersPerPage));
+    pages.push(answersPage(puzzles.slice(i, i + answersPerPage).map((pz, k) => ({ pz, number: firstNumber + i + k })), i === 0, answersPerPage, lang));
   }
-  sections.push({ title: "Solutions", index: solutionsIndex });
+  sections.push({ title: t.solutionsToc, index: solutionsIndex });
   return {
     pages,
     sections,
     solutionsIndex,
-    howTo: wordSearchHowTo(design.list.checkbox),
-    titleDetail: `${puzzles.length} Word Search Puzzle${puzzles.length === 1 ? "" : "s"}`,
+    howTo: wordSearchHowTo(design.list.checkbox, lang),
+    howToTitle: t.howToToc,
+    titleDetail: t.titleDetail(puzzles.length, "word-search"),
   };
 }
 
@@ -375,7 +384,9 @@ export function buildWordSearchBook(puzzles: BookPuzzle[], opts: WordSearchBookO
     frontMatter: opts.frontMatter,
     extras: opts.extras,
     design,
-    content: wordSearchContent(puzzles, opts.answersPerPage, design, opts.firstNumber ?? 1),
+    content: wordSearchContent(puzzles, opts.answersPerPage, design, opts.firstNumber ?? 1, opts.lang ?? "en"),
+    lang: opts.lang ?? "en",
+    tool: "word-search",
     padForKdp: opts.padForKdp,
     fonts,
     volume: opts.volume,

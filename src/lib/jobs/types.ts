@@ -47,6 +47,8 @@ export interface BookSettings {
   answersPerPage: 1 | 2 | 4 | 6;
   /** Sudoku only. */
   perPage?: 1 | 2 | 4 | 6;
+  /** Language of everything printed in the book. The app UI stays English. */
+  lang?: WordsLang;
 }
 
 export type BuildItems = { tool: "word-search"; items: BookPuzzle[] } | { tool: "crossword"; items: CrosswordItem[] } | { tool: "sudoku"; items: SudokuPuzzle[] } | { tool: "mystery"; items: MysteryItem[]; style?: CaseStyle };

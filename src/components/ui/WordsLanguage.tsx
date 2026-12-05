@@ -3,14 +3,16 @@ import React, { useSyncExternalStore } from "react";
 import { DEFAULT_WORDS_LANG, WORDS_LANGS, WORDS_LANG_LABEL, parseWordsLang, type WordsLang } from "@/lib/wordsLang";
 
 /**
- * Words language (English or Spanish) for one tool: the language of the puzzle words and grid answers only.
- * There is no saved project file in this app, so the choice is kept per tool in the browser (localStorage) and shared
- * live by every control on the page: the guided "Words language" step and the "Words: English | Spanish" toggles
- * always agree. English until someone picks Spanish.
+ * Book language (English or Spanish) for one tool: everything printed in the book follows it.
+ * The app UI stays in English. There is no saved project file in this app, so the choice is kept
+ * per tool in the browser (localStorage) and shared live by every control on the page: the guided
+ * "Book language" step and the "Book language: English | Spanish" toggles always agree.
+ * English until someone picks Spanish.
  */
-export type WordsTool = "word-search" | "crossword";
+export type WordsTool = "word-search" | "crossword" | "sudoku";
 
-const key = (tool: WordsTool) => `puzzle-generator.words-language.v1.${tool}`;
+const NEW_KEY = (tool: WordsTool) => `puzzle-generator.book-language.v1.${tool}`;
+const OLD_KEY = (tool: WordsTool) => `puzzle-generator.words-language.v1.${tool}`;
 const listeners = new Set<() => void>();
 const memory: Partial<Record<WordsTool, WordsLang | null>> = {};
 
@@ -18,8 +20,13 @@ function read(tool: WordsTool): WordsLang | null {
   if (tool in memory) return memory[tool] ?? null;
   let v: WordsLang | null = null;
   try {
-    const raw = typeof window !== "undefined" ? window.localStorage.getItem(key(tool)) : null;
-    if (raw === "en" || raw === "es") v = raw;
+    if (typeof window !== "undefined") {
+      const raw = window.localStorage.getItem(NEW_KEY(tool)) ?? (tool === "sudoku" ? null : window.localStorage.getItem(OLD_KEY(tool)));
+      if (raw === "en" || raw === "es") {
+        v = raw;
+        if (!window.localStorage.getItem(NEW_KEY(tool))) window.localStorage.setItem(NEW_KEY(tool), raw);
+      }
+    }
   } catch {
     /* private mode: keep it in memory only */
   }
@@ -42,7 +49,7 @@ export function onWordsLanguage(cb: () => void): () => void {
 export function setWordsLanguage(tool: WordsTool, lang: WordsLang): void {
   memory[tool] = parseWordsLang(lang);
   try {
-    window.localStorage.setItem(key(tool), memory[tool]!);
+    window.localStorage.setItem(NEW_KEY(tool), memory[tool]!);
   } catch {
     /* private mode */
   }
@@ -58,7 +65,7 @@ export function resetWordsLanguageCache(): void {
 const subscribe = (cb: () => void) => {
   listeners.add(cb);
   const onStorage = (e: StorageEvent) => {
-    if (e.key?.startsWith("puzzle-generator.words-language.v1.")) resetWordsLanguageCache();
+    if (e.key?.startsWith("puzzle-generator.book-language.v1.") || e.key?.startsWith("puzzle-generator.words-language.v1.")) resetWordsLanguageCache();
   };
   window.addEventListener("storage", onStorage);
   return () => {
@@ -67,22 +74,29 @@ const subscribe = (cb: () => void) => {
   };
 };
 
-export function useWordsLanguage(tool: WordsTool): { lang: WordsLang; explicit: boolean; setLang: (l: WordsLang) => void } {
+export function useWordsLanguage(tool: string): { lang: WordsLang; explicit: boolean; setLang: (l: WordsLang) => void } {
+  const supported = tool === "word-search" || tool === "crossword" || tool === "sudoku";
   const stored = useSyncExternalStore(
     subscribe,
-    () => read(tool),
-    () => null
+    () => (supported ? read(tool) : null),
+    () => null,
   );
-  return { lang: stored ?? DEFAULT_WORDS_LANG, explicit: stored !== null, setLang: (l) => setWordsLanguage(tool, l) };
+  return {
+    lang: stored ?? DEFAULT_WORDS_LANG,
+    explicit: stored !== null,
+    setLang: (l) => {
+      if (supported) setWordsLanguage(tool, l);
+    },
+  };
 }
 
-/** "Words  [English | Spanish]": the segmented control for the language of the puzzle words. */
+/** "Book language  [English | Spanish]": the segmented control for the language of the printed book. */
 export function WordsLanguageToggle({ tool, className = "" }: { tool: WordsTool; className?: string }) {
   const { lang, setLang } = useWordsLanguage(tool);
   return (
     <div className={`pg-words-lang ${className}`} data-testid="words-language-toggle">
       <span className="pg-words-lang-label" id={`words-lang-${tool}`}>
-        Words
+        Book language
       </span>
       <div className="pg-words-lang-segs" role="radiogroup" aria-labelledby={`words-lang-${tool}`}>
         {WORDS_LANGS.map((l) => (

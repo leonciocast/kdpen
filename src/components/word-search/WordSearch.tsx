@@ -20,6 +20,7 @@ import { presetFor } from "@/lib/wordsearch/difficulty";
 import { splitIntoPuzzles } from "@/lib/wordsearch/bulk";
 import { generateOneWordSearch } from "@/lib/jobs/run";
 import { useWordsLanguage } from "@/components/ui/WordsLanguage";
+import { bookCopy } from "@/lib/bookCopy";
 import { JobCancelled, startJob } from "@/lib/jobs/client";
 import type { Progress } from "@/lib/jobs/types";
 import { DEFAULT_EXTRAS } from "@/lib/print/book";
@@ -95,8 +96,8 @@ function ClassicWordSearch() {
   const dirs = useMemo(() => allowedDirections(settings.dirOpts), [settings.dirOpts]);
   const themeCount = useMemo(() => new Set(entries.map((e) => e.theme).filter(Boolean)).size, [entries]);
   const specs = useMemo(
-    () => splitIntoPuzzles(entries, { wordsPerPuzzle: settings.wordsPerPuzzle, size: settings.sizeMode === "auto" ? "auto" : settings.gridSize, density: preset.density, groupByTheme: settings.groupByTheme }),
-    [entries, settings.wordsPerPuzzle, settings.sizeMode, settings.gridSize, settings.groupByTheme, preset.density]
+    () => splitIntoPuzzles(entries, { wordsPerPuzzle: settings.wordsPerPuzzle, size: settings.sizeMode === "auto" ? "auto" : settings.gridSize, density: preset.density, groupByTheme: settings.groupByTheme, lang }),
+    [entries, settings.wordsPerPuzzle, settings.sizeMode, settings.gridSize, settings.groupByTheme, preset.density, lang]
   );
   const currentSig = useMemo(() => `${JSON.stringify(settings)}|${lang}|${entries.length}|${entries.map((e) => e.word + (e.theme ?? "")).join("\u0001")}`, [settings, entries, lang]);
   const stale = puzzles.length > 0 && signature !== currentSig;
@@ -267,7 +268,8 @@ function ClassicWordSearch() {
     const pair = [at, at + 1 < puzzles.length ? at + 1 : at];
     const own = puzzles.length ? pair.map((i) => puzzles[i]).filter((p) => p.grid).map((p) => previewFit(p, targets[puzzles.indexOf(p)])) : [];
     const items = own.length ? (own.length === 1 ? [own[0], own[0]] : own) : [samplePuzzle(0, targets[0]), samplePuzzle(1, targets[1] ?? targets[0])];
-    return buildWordSearchBook(items, { firstNumber: own.length ? at + 1 : 1, trim: "8.5x11", bleed: false, answersPerPage: 2, frontMatter: { ...DEFAULT_FRONT_MATTER, title: "Word Search Puzzle Book", subtitle: "Large Print Puzzles for Relaxing Fun" }, extras: { ...DEFAULT_EXTRAS, notesPages: 0, padWithNotes: false }, design, padForKdp: false }, fonts);
+    const t = bookCopy(lang);
+    return buildWordSearchBook(items, { firstNumber: own.length ? at + 1 : 1, trim: "8.5x11", bleed: false, answersPerPage: 2, frontMatter: { ...DEFAULT_FRONT_MATTER, title: t.defaultTitle["word-search"], subtitle: t.defaultSubtitle["word-search"] }, extras: { ...DEFAULT_EXTRAS, notesPages: 0, padWithNotes: false }, design, padForKdp: false, lang }, fonts);
   };
 
   const planList = useMemo(() => puzzles.map((p) => ({ title: p.title, theme: p.theme })), [puzzles]);
@@ -292,7 +294,7 @@ function ClassicWordSearch() {
           {step === 5 && (
             <BookExport
               tool="word-search"
-              toolDefaults={{ title: "Word Search Puzzle Book", subtitle: "Large Print Puzzles for Relaxing Fun" }}
+              toolDefaults={{ title: bookCopy(lang).defaultTitle["word-search"], subtitle: bookCopy(lang).defaultSubtitle["word-search"] }}
               itemNoun="puzzle"
               itemCount={finished.length}
               sectionCount={exportThemes}

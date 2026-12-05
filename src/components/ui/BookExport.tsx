@@ -15,6 +15,8 @@ import { JobCancelled, startJob, RunningJob } from "@/lib/jobs/client";
 import type { Progress } from "@/lib/jobs/types";
 import { BookFormatFields, FrontMatterForm, FrontMatterPreview } from "./FrontMatterPanel";
 import { useFrontMatter } from "./useFrontMatter";
+import { useWordsLanguage } from "./WordsLanguage";
+import { localizeThankYou } from "@/lib/bookCopy";
 import { EXTRAS_STORAGE_KEY } from "@/lib/print/frontMatter";
 import { FlowCtl, Question, QuestionFlow } from "./Flow";
 import Callout from "./Callout";
@@ -89,7 +91,9 @@ interface Built {
 }
 
 export default function BookExport({ tool, toolDefaults, itemNoun, itemCount, sectionCount, design, items, fileBase, disabledReason, perPageChoice, defaultAnswersPerPage = 4, flow, naming, itemsText }: Props) {
-  const { fm, update, reset } = useFrontMatter(tool, toolDefaults);
+  const { lang } = useWordsLanguage(tool);
+  const { fm, update, reset } = useFrontMatter(tool, toolDefaults, lang);
+
   const [includeFm, setIncludeFm] = useSticky(`${tool}.fm`, true);
   const [trim, setTrim] = useSticky<TrimKey>(`${tool}.trim`, "8.5x11");
   const [bleed, setBleed] = useSticky(`${tool}.bleed`, false);
@@ -102,6 +106,8 @@ export default function BookExport({ tool, toolDefaults, itemNoun, itemCount, se
   const [progress, setProgress] = useState<Progress | null>(null);
   const [files, setFiles] = useState<Built[]>([]);
   const filesRef = useRef<Built[]>([]);
+
+  const extrasForBook = useMemo(() => ({ ...extras, thankYouText: localizeThankYou(extras.thankYouText, lang) }), [extras, lang]);
 
   useEffect(() => {
     try {
@@ -116,7 +122,7 @@ export default function BookExport({ tool, toolDefaults, itemNoun, itemCount, se
 
   const frontMatter = includeFm ? fm : null;
   const layout = useMemo(() => ({ perPage: perPageChoice ? perPage : 1, answersPerPage, sectionCount }), [perPageChoice, perPage, answersPerPage, sectionCount]);
-  const pagesFor = useMemo(() => (n: number) => estimatePages({ items: n, layout, frontMatter, extras, padForKdp: pad }), [layout, frontMatter, extras, pad]);
+  const pagesFor = useMemo(() => (n: number) => estimatePages({ items: n, layout, frontMatter, extras: extrasForBook, padForKdp: pad }), [layout, frontMatter, extrasForBook, pad]);
   const single = itemCount > 0 ? pagesFor(itemCount) : 0;
   const over = single > LIMITS.kdpMaxPages;
   const plan = useMemo(() => {
@@ -129,13 +135,13 @@ export default function BookExport({ tool, toolDefaults, itemNoun, itemCount, se
   }, [itemCount, over, autoSplit, pagesFor, single]);
   // ---- page arrangement (preview)
   const shape = useMemo(() => ({ items: itemCount, perPage: layout.perPage, answersPerPage }), [itemCount, layout.perPage, answersPerPage]);
-  const defaults = useMemo(() => (itemCount > 0 ? defaultSlots({ frontMatter, extras, sectionCount: sectionCount + 2, hasHowTo: true, padForKdp: pad }, shape) : []), [itemCount, frontMatter, extras, sectionCount, pad, shape]);
+  const defaults = useMemo(() => (itemCount > 0 ? defaultSlots({ frontMatter, extras: extrasForBook, sectionCount: sectionCount + 2, hasHowTo: true, padForKdp: pad }, shape) : []), [itemCount, frontMatter, extrasForBook, sectionCount, pad, shape]);
   const sig = useMemo(() => arrangementSignature(defaults, shape), [defaults, shape]);
   const [arr, setArr] = useSticky<Arranged | null>(`${tool}.arrange`, null);
   const custom = arr && arr.sig === sig ? arr : null;
   const staleOrder = !!arr && arr.sig !== sig && !isDefaultOrder(arr.slots, defaults);
   const slots = custom?.slots ?? defaults;
-  const desc = useMemo(() => describePages(slots, shape, extras, pad, itemNoun[0].toUpperCase() + itemNoun.slice(1), naming), [slots, shape, extras, pad, itemNoun, naming]);
+  const desc = useMemo(() => describePages(slots, shape, extrasForBook, pad, itemNoun[0].toUpperCase() + itemNoun.slice(1), naming), [slots, shape, extrasForBook, pad, itemNoun, naming]);
   const arranged = !!custom && !isDefaultOrder(custom.slots, defaults);
   const changeSlots = (next: Slot[]) => setArr({ sig, slots: next, past: [...(custom?.past ?? []), slots].slice(-100), future: [] });
   const undo = () => {
@@ -158,7 +164,7 @@ export default function BookExport({ tool, toolDefaults, itemNoun, itemCount, se
   // One volume: the book is built from the arranged pages (the preview uses the very same job).
   const canArrange = plan.ranges.length === 1 && !over && itemCount > 0;
   const makeJob = (): Job => {
-    const settings: BookSettings = { trim, bleed, padForKdp: pad, frontMatter, extras, design, answersPerPage, perPage: perPageChoice ? perPage : undefined };
+    const settings: BookSettings = { trim, bleed, padForKdp: pad, frontMatter, extras: extrasForBook, design, answersPerPage, perPage: perPageChoice ? perPage : undefined, lang };
     return { type: "build", settings, volumes: plan.ranges, fileBase, ...(canArrange ? { slots: desc.resolved.slots } : {}), ...items() } as Job;
   };
   const pageTotal = canArrange ? desc.pages.length : single;
@@ -192,7 +198,7 @@ export default function BookExport({ tool, toolDefaults, itemNoun, itemCount, se
   const [pvProgress, setPvProgress] = useState<Progress | null>(null);
   const [pvError, setPvError] = useState<string | null>(null);
   const onPreview = flow.sub === "preview" && canArrange && !disabledReason;
-  const pvKey = JSON.stringify([trim, bleed, pad, frontMatter, extras, design, answersPerPage, perPageChoice ? perPage : 0, desc.resolved.slots, itemCount]);
+  const pvKey = JSON.stringify([trim, bleed, pad, frontMatter, extrasForBook, design, answersPerPage, perPageChoice ? perPage : 0, desc.resolved.slots, itemCount]);
   const makeJobRef = useRef(makeJob);
   const keysRef = useRef<string[]>([]);
   useEffect(() => {
@@ -361,7 +367,7 @@ export default function BookExport({ tool, toolDefaults, itemNoun, itemCount, se
     optional: true,
     lead: `A “This book belongs to” page, contents, how to play, notes and more. ${extrasOn} ${extrasOn === 1 ? "is" : "are"} turned on already.`,
     skipLabel: "Skip, keep these",
-    body: <BookExtrasFields extras={extras} setExtras={setExtras} howToLabel={naming?.labels?.howto ? `${naming.labels.howto} page` : undefined} />,
+    body: <BookExtrasFields extras={extrasForBook} setExtras={setExtras} howToLabel={naming?.labels?.howto ? `${naming.labels.howto} page` : undefined} />,
   };
 
   const previewQ: Question = {

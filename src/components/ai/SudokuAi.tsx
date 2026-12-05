@@ -1,8 +1,8 @@
 "use client";
 /**
- * Sudoku · Create with AI: an optional side path from Step 1, asked with the guided 3-step prompt
- * (Figma 417-10447). Booktol writes the book title, a theme line and the intro (welcome note); the puzzles
- * still come from the mix. Continue goes on to Step 1's "How many puzzles of each level?".
+ * Sudoku · Create with AI: an optional side path from Step 1, asked with the guided 4-step prompt
+ * (book language, theme, reader, write). Booktol writes the book title, a theme line and the intro
+ * (welcome note); the puzzles still come from the mix. Continue goes on to Step 1's "How many puzzles of each level?".
  */
 import React, { useState } from "react";
 import type { FlowCtl, Question } from "@/components/ui/Flow";
@@ -11,6 +11,7 @@ import { AiLayout, CreditsMeter, ErrorState, Generating, ItemRow, PreviewToolbar
 import { GuidedPrompt, GuidedState, initialGuided, themeChosen } from "./Guided";
 import { single, useAiRun } from "./useAiRun";
 import { saveBookText } from "./bookText";
+import { useWordsLanguage } from "@/components/ui/WordsLanguage";
 
 type Field = "title" | "subtitle" | "intro";
 const FIELDS: { key: Field; label: string; check: string }[] = [
@@ -37,6 +38,8 @@ interface Item {
 export function useSudokuAi({ flow, mixLabel, puzzleCount, difficulty }: { flow: FlowCtl; mixLabel: string; puzzleCount: number; difficulty: "easy" | "medium" | "hard" | "mixed" }) {
   const { usage } = useAiUsage();
   const run = useAiRun();
+  const words_ = useWordsLanguage("sudoku");
+  const lang = words_.lang;
   const [g, setG] = useState<GuidedState>(() => initialGuided("adults"));
   const set = (p: Partial<GuidedState>) => setG((x) => ({ ...x, ...p }));
   const { theme, audience, tone } = g;
@@ -44,7 +47,7 @@ export function useSudokuAi({ flow, mixLabel, puzzleCount, difficulty }: { flow:
   const [items, setItems] = useState<Partial<Record<Field, Item>>>({});
   const [regenLimit, setRegenLimit] = useState(false);
   const canRegen = !regenLimit && (usage?.singleRegeneratesLeft ?? 1) > 0;
-  const body = (extra: object) => ({ theme: theme.trim(), audience, tone, ...(g.reader.trim() ? { reader: g.reader.trim() } : {}), puzzleCount: Math.max(1, puzzleCount), difficulty, ...extra });
+  const body = (extra: object) => ({ theme: theme.trim(), audience, tone, ...(g.reader.trim() ? { reader: g.reader.trim() } : {}), puzzleCount: Math.max(1, puzzleCount), difficulty, bookLanguage: lang, ...extra });
   const patch = (k: Field, f: (x: Item) => Item | null) => setItems((prev) => ({ ...prev, [k]: prev[k] ? (f(prev[k]!) ?? undefined) : undefined }));
   const shown = FIELDS.filter((f) => want[f.key] && items[f.key]);
 
@@ -149,6 +152,7 @@ export function useSudokuAi({ flow, mixLabel, puzzleCount, difficulty }: { flow:
                   onCreate={() => void generate(true)}
                   onBackOut={other}
                   writes={FIELDS.map((f) => ({ key: f.key, label: f.check, checked: want[f.key], onChange: (v: boolean) => setWant((w) => ({ ...w, [f.key]: v })) }))}
+                  wordsLang={{ value: lang, explicit: words_.explicit, set: words_.setLang }}
                   mix={
                     <>
                       <SummaryRow label="Puzzle mix" value={mixLabel} />
