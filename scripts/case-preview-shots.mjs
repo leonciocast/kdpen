@@ -2,12 +2,14 @@
 //   BASE=http://localhost:3000 OUT=review/case-redesign/after node scripts/case-preview-shots.mjs
 // A Saltmere book with "surprise me" shapes, so square, shaped and long-word cases all show.
 import { chromium } from "playwright";
+import { signInEveryContext } from "./lib/e2e-signin.mjs";
 import fs from "node:fs";
 
 const BASE = process.env.BASE ?? "http://localhost:3000";
 const OUT = process.env.OUT ?? "review/case-redesign/after";
 fs.mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch();
+signInEveryContext(browser, BASE);
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 });
 await ctx.addInitScript(() => {
   if (sessionStorage.getItem("seeded")) return;

@@ -1,6 +1,7 @@
 // Screenshot every question of every tool at 1280px: node scripts/wizard-screens.mjs  (server on :3000)
 // Writes review/wizard/<tool>_<nn>_<screen>.png. Also exercises Back, Skip, Enter and "add more". Fails on console errors.
 import { chromium } from "playwright";
+import { signInEveryContext } from "./lib/e2e-signin.mjs";
 import fs from "node:fs";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -8,6 +9,7 @@ const OUT = "review/wizard";
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch();
+signInEveryContext(browser, BASE);
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
 const page = await ctx.newPage();
 const errors = [];

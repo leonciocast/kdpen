@@ -2,6 +2,7 @@
 // Covers category tabs, search, shade, an animal word search / crossword / sudoku,
 // and exports PDFs. Screenshots -> review/animals/.
 import { chromium } from "playwright";
+import { signInEveryContext } from "./lib/e2e-signin.mjs";
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 
@@ -9,6 +10,7 @@ const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const OUT = "review/animals";
 fs.mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch();
+signInEveryContext(browser, BASE);
 const ctx = await browser.newContext({ viewport: { width: 1360, height: 940 }, acceptDownloads: true });
 const page = await ctx.newPage();
 const errors = [];

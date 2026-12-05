@@ -2,7 +2,8 @@ import { z } from "zod";
 import { AiError } from "@/lib/ai/bedrock";
 import { regenerateCase } from "@/lib/ai/generate";
 import { AiOutline, GenerateRequest } from "@/lib/ai/schema";
-import { aiConfigured, clientIp, llmFor, log, rateLimited } from "@/lib/ai/server";
+import { aiConfigured, llmFor, log, rateLimited } from "@/lib/ai/server";
+import { requirePaid } from "@/lib/auth/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,10 +13,12 @@ const Body = z.object({ options: GenerateRequest, outline: AiOutline, index: z.n
 
 /** Write one case again (same outline and cast). */
 export async function POST(request: Request) {
+  const gate = await requirePaid(request);
+  if (gate.denied) return gate.denied;
   if (!aiConfigured()) return Response.json({ error: "AI cases need AWS setup on the server.", code: "not-configured" }, { status: 503 });
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "Some options are out of range." }, { status: 400 });
-  const wait = rateLimited(clientIp(request.headers));
+  const wait = rateLimited(gate.user.sub);
   if (wait) return Response.json({ error: `Too many requests. Try again in ${Math.ceil(wait / 60)} min.` }, { status: 429, headers: { "Retry-After": String(wait) } });
   const { options, outline, index, avoid } = parsed.data;
   if (index > outline.cases.length) return Response.json({ error: "No such case." }, { status: 400 });

@@ -4,6 +4,7 @@
 // both themes and every word placed. Also messy formats, a dropped .txt/.docx file, and
 // crossword WORD - clue pasting. Screenshots -> review/paste/.
 import { chromium } from "playwright";
+import { signInEveryContext } from "./lib/e2e-signin.mjs";
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 
@@ -12,6 +13,7 @@ const OUT = "review/paste";
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch();
+signInEveryContext(browser, BASE);
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
 const page = await ctx.newPage();
 const errors = [];

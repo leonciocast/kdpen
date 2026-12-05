@@ -3,6 +3,7 @@
 // Fails on any error toast, console error, page error, failed request or validator problem.
 // Usage: node scripts/starter-build-e2e.mjs [--base http://localhost:3000] [--workers 3]
 import { chromium } from "playwright";
+import { signInEveryContext } from "./lib/e2e-signin.mjs";
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i < 0 ? d : process.argv[i + 1]; };
 const BASE = arg("base", "http://localhost:3000");
 const WORKERS = Number(arg("workers", 3));
@@ -10,6 +11,7 @@ const BAD = "letterL,letterI,digit1,digit7,zigzag,wave,checkers,islands9,longnec
 const runs = [];
 for (const count of [6, 12, 18, 24]) for (const diff of ["easy", "medium", "hard"]) for (const hm of [1, 0]) for (const me of [1, 0]) runs.push({ count, diff, hm, me, kind: BAD[runs.length % BAD.length] });
 const browser = await chromium.launch();
+signInEveryContext(browser, BASE);
 let cursor = 0, ok = 0;
 const fails = [];
 async function one(spec) {

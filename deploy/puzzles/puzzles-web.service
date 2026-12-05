@@ -1,0 +1,22 @@
+[Unit]
+Description=Booktol creator tools (puzzles.booktol.com, Next.js)
+After=network.target
+
+[Service]
+User=ubuntu
+Group=www-data
+WorkingDirectory=/var/www/puzzles-web/current
+# Names only in the repo; values live on the server (mode 0640). See .env.example.
+EnvironmentFile=/var/www/puzzles-web/shared/.env
+Environment=NODE_ENV=production
+Environment=PORT=3090
+# AI mysteries stay off unless this is changed on purpose (and the env file sets BEDROCK_DISABLED=0).
+Environment=BEDROCK_DISABLED=1
+ExecStart=/usr/bin/npm run start -- --port 3090 --hostname 127.0.0.1
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

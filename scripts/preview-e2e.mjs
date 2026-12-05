@@ -3,6 +3,7 @@
 // zoom, pagination, page/spread views, undo/redo, then export and check the PDF page order
 // against the default export. Also times a 10,000-word book. Screenshots -> review/preview/.
 import { chromium } from "playwright";
+import { signInEveryContext } from "./lib/e2e-signin.mjs";
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 
@@ -12,6 +13,7 @@ const SKIP_10K = process.env.SKIP_10K === "1";
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch();
+signInEveryContext(browser, BASE);
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
 const page = await ctx.newPage();
 const errors = [];
