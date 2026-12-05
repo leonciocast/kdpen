@@ -7,6 +7,25 @@ Nothing here has been run. Agents don't deploy, touch DNS or AWS, or set `BOOKTO
 It follows the ads/keywords pattern: a systemd service running `next start` on a local port (3090 here), and an nginx
 server block that proxies to it.
 
+## Node (important)
+Next 16 needs **Node >= 20.9**. The host's system Node is **18.19.1** (`/usr/bin/node`) and other Booktol apps depend on it,
+so it is **not touched**. puzzles-web uses the nvm Node the host already has, by its exact path:
+
+`/home/ubuntu/.nvm/versions/node/v20.20.2/bin/node`
+
+That is the same binary `booktol-web.service` is started with (its unit runs `<that node> /var/www/html/node_modules/.bin/next start -p 3080`).
+`deploy.sh` checks it on the server before building, builds with it first on `PATH`, and `puzzles-web.service` runs
+`<that node> /var/www/puzzles-web/current/node_modules/.bin/next start --port 3090 --hostname 127.0.0.1`.
+The pin lives in two places (`NODE_BIN` in `deploy.sh` and `ExecStart` in the unit); `tests/deploy-node.test.ts` fails if they drift.
+If that path ever disappears, the deploy stops before switching anything (the old release keeps running). Nothing installs Node for you.
+
+Read-only check from the Mac (changes nothing): `HOST=... KEY_PATH=... bash deploy/puzzles/deploy.sh --check-node`.
+On the server by hand: `ls /home/ubuntu/.nvm/versions/node`, `/home/ubuntu/.nvm/versions/node/v20.20.2/bin/node --version`, `systemctl cat booktol-web.service | grep ExecStart`.
+
+Notes: `pdfjs-dist` and `vitest` list Node 22+ in their `engines`. On the server, `pdfjs-dist` only ships to the browser, and tests run on the Mac
+(Node 22), not on the host, so Node 20.20.2 is enough there (npm prints an EBADENGINE warning during `npm ci`; that is expected, not an error).
+The host also has `v22.21.1` under nvm; switching the pin means changing both places above.
+
 ## Order of steps
 
 0. **booktol.com first.** puzzles.booktol.com sends people to `https://booktol.com/auth/puzzles-sso` to sign in.
@@ -36,8 +55,8 @@ server block that proxies to it.
 
 4. **Deploy** (from the Mac, on the approved commit of `main`; the script refuses anything that is not on `main`):
    `HOST=ubuntu@<booktol-ec2-host> KEY_PATH=<ssh key> bash deploy/puzzles/deploy.sh --approved <sha>`
-   It runs lint, tests and the build locally, uploads to a new release folder, builds there, switches the `current`
-   symlink, restarts `puzzles-web`, and **refuses to finish (rolls back) unless a signed-out visit is redirected
+   It runs lint, tests and the build locally, uploads to a new release folder, checks the pinned Node on the server,
+   builds there with it, switches the `current` symlink, restarts `puzzles-web`, and **refuses to finish (rolls back) unless a signed-out visit is redirected
    to Booktol sign-in and the API answers 401**, so the tools can't go live open. Then it installs the HTTPS nginx block.
 
 5. **Smoke test as a real user:** signed out → Booktol sign-in → back to the tool; a non-paying test account sees
