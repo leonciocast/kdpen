@@ -62,11 +62,13 @@ if ! systemctl is-active --quiet puzzles-web && ss -ltn "( sport = :$PORT )" | g
   echo "Port $PORT is already used by something else"; exit 1
 fi
 rollback() {
+  trap - ERR
   echo "Post-switch check failed. Rolling back."
   if [[ -n "$PREV" ]]; then ln -sfn "$PREV" "$APP/current"; sudo systemctl restart puzzles-web; else sudo systemctl stop puzzles-web; fi
   exit 1
 }
 # From here on, ANY failure (including set -e exits) restores the previous release.
+set -o errtrace
 trap rollback ERR
 ln -sfn "$REL" "$APP/current"
 sudo install -m 0644 /tmp/puzzles-web.service /etc/systemd/system/puzzles-web.service
