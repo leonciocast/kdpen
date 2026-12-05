@@ -2,12 +2,13 @@
 /**
  * Create with AI building blocks, from Booktol Designer's Figma (LHUbPjgNVPe7tL3VkNUERx):
  * PM/AI/CreditsMeter (384:4910), PM/AI/ItemRow (383:4926), the generating, error and used-up states
- * (389:7678, 389:7687, 389:7711, 392:7876) and the Step 1 "Create with AI" choice card.
+ * (389:7678, 389:7687, 389:7711, 392:7876), the Step 1 "Create with AI" choice card, and the trend tag
+ * the guided prompt (Guided.tsx) reuses.
  * Icons are Tabler (the Figma icon set), via react-icons/tb.
  */
 import React, { useEffect, useRef } from "react";
-import { TbCheck, TbChevronDown, TbChevronRight, TbCircleCheck, TbInfoCircle, TbLoader2, TbMinus, TbPlus, TbRefresh, TbSparkles, TbWriting, TbX } from "react-icons/tb";
-import { AiUsage, PRICING_URL, THEME_CHIPS } from "./api";
+import { TbCheck, TbChevronRight, TbCircleCheck, TbInfoCircle, TbLoader2, TbMinus, TbPlus, TbRefresh, TbSparkles, TbWriting, TbX } from "react-icons/tb";
+import { AiUsage, PRICING_URL, type TrendingChip } from "./api";
 
 export const SparklesIcon = ({ size = 18 }: { size?: number }) => <TbSparkles className="ai-ico ai-sparkles" size={size} aria-hidden="true" />;
 
@@ -60,52 +61,22 @@ export function AiLayout({ side, children, gap = "form" }: { side: React.ReactNo
   );
 }
 
-export function ThemeField({ value, onChange, placeholder, helper, id = "ai-theme" }: { value: string; onChange: (v: string) => void; placeholder: string; helper: string; id?: string }) {
+/** PM/AI/TrendChip tag pill (High demand / Low competition / Rising with its trending-up icon). */
+export function TrendTag({ tag }: { tag: NonNullable<TrendingChip["tag"]> }) {
   return (
-    <div className="ai-field">
-      <div className="ai-field ai-field-tight">
-        <label htmlFor={id} className="ai-label">
-          What is your book about?
-        </label>
-        <input id={id} className="form-control ai-input" maxLength={120} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} autoFocus data-testid="ai-theme-input" />
-        <p className="ai-helper">{helper}</p>
-      </div>
-      <div className="ai-field ai-field-tight">
-        <p className="ai-suggest-label" id={`${id}-chips`}>
-          Suggested themes
-        </p>
-        <div className="ai-chips" role="group" aria-labelledby={`${id}-chips`}>
-          {THEME_CHIPS.map((c) => (
-            <button key={c} type="button" className={`ai-chip${value === c ? " on" : ""}`} onClick={() => onChange(c)} aria-pressed={value === c}>
-              {c}
-            </button>
-          ))}
-        </div>
-      </div>
-    </div>
+    <span className={`ai-trend-tag ${tag === "High demand" ? "demand" : tag === "Rising" ? "rising" : "open"}`}>
+      {tag === "Rising" && (
+        <svg className="ai-trend-icon" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M1 9l3.5-3.5 2 2L11 3M7.5 3H11v3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      )}
+      {tag}
+    </span>
   );
 }
 
-export function SelectField<T extends string>({ id, label, value, options, onChange, helper }: { id: string; label: string; value: T; options: readonly { value: T; label: string }[]; onChange: (v: T) => void; helper?: string }) {
-  return (
-    <div className="ai-field ai-field-tight ai-flex1">
-      <label htmlFor={id} className="ai-label">
-        {label}
-      </label>
-      <div className="ai-select">
-        <select id={id} className="form-select ai-input" value={value} onChange={(e) => onChange(e.target.value as T)}>
-          {options.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        <TbChevronDown className="ai-ico" size={20} aria-hidden="true" />
-      </div>
-      {helper && <p className="ai-helper">{helper}</p>}
-    </div>
-  );
-}
+/** Tooltip copy. Says what the data is: Booktol's daily scan of Amazon bestseller lists and book searches. */
+export const TRENDING_NOTE = "Based on Booktol's daily scan of Amazon bestseller lists and search suggestions.";
 
 export function NumberStepper({ id, value, min, max, onChange, label }: { id: string; value: number; min: number; max: number; onChange: (v: number) => void; label: string }) {
   const set = (v: number) => onChange(Math.max(min, Math.min(max, Math.round(Number.isFinite(v) ? v : min))));
@@ -122,9 +93,9 @@ export function NumberStepper({ id, value, min, max, onChange, label }: { id: st
   );
 }
 
-export const Check = ({ label, checked, onChange, id }: { label: string; checked: boolean; onChange: (v: boolean) => void; id: string }) => (
-  <label className="ai-check" htmlFor={id}>
-    <input id={id} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+export const Check = ({ label, checked, onChange, id, disabled }: { label: string; checked: boolean; onChange: (v: boolean) => void; id: string; disabled?: boolean }) => (
+  <label className={`ai-check${disabled ? " disabled" : ""}`} htmlFor={id}>
+    <input id={id} type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
     <span className="ai-check-box" aria-hidden="true">
       {checked && <TbCheck size={14} />}
     </span>

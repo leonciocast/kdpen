@@ -1,23 +1,17 @@
 "use client";
 /**
- * Sudoku · Create with AI (Figma 388:6897): an optional side path from Step 1. Booktol writes the book
- * title, a theme line and the intro (welcome note); the puzzles still come from the mix. Continue goes on
- * to Step 1's "How many puzzles of each level?".
+ * Sudoku · Create with AI: an optional side path from Step 1, asked with the guided 3-step prompt
+ * (Figma 417-10447). Booktol writes the book title, a theme line and the intro (welcome note); the puzzles
+ * still come from the mix. Continue goes on to Step 1's "How many puzzles of each level?".
  */
 import React, { useState } from "react";
 import type { FlowCtl, Question } from "@/components/ui/Flow";
-import { AUDIENCES, Audience, aiPost, useAiUsage } from "./api";
-import { AiLayout, Check, CreditsMeter, ErrorState, Generating, ItemRow, PreviewToolbar, ReviewNote, RowState, SelectField, SideNote, SummaryRow, ThemeField, UsedUpState } from "./parts";
+import { aiPost, useAiUsage } from "./api";
+import { AiLayout, CreditsMeter, ErrorState, Generating, ItemRow, PreviewToolbar, ReviewNote, RowState, SideNote, SummaryRow, UsedUpState } from "./parts";
+import { GuidedPrompt, GuidedState, initialGuided, themeChosen } from "./Guided";
 import { single, useAiRun } from "./useAiRun";
 import { saveBookText } from "./bookText";
 
-const TONES = [
-  { value: "warm", label: "Warm and friendly" },
-  { value: "playful", label: "Playful and fun" },
-  { value: "calm", label: "Calm and relaxing" },
-  { value: "classic", label: "Classic and clear" },
-] as const;
-type Tone = (typeof TONES)[number]["value"];
 type Field = "title" | "subtitle" | "intro";
 const FIELDS: { key: Field; label: string; check: string }[] = [
   { key: "title", label: "Title", check: "Book title" },
@@ -43,14 +37,14 @@ interface Item {
 export function useSudokuAi({ flow, mixLabel, puzzleCount, difficulty }: { flow: FlowCtl; mixLabel: string; puzzleCount: number; difficulty: "easy" | "medium" | "hard" | "mixed" }) {
   const { usage } = useAiUsage();
   const run = useAiRun();
-  const [theme, setTheme] = useState("");
-  const [audience, setAudience] = useState<Audience>("adults");
-  const [tone, setTone] = useState<Tone>("warm");
+  const [g, setG] = useState<GuidedState>(() => initialGuided("adults"));
+  const set = (p: Partial<GuidedState>) => setG((x) => ({ ...x, ...p }));
+  const { theme, audience, tone } = g;
   const [want, setWant] = useState<Record<Field, boolean>>({ title: true, subtitle: true, intro: true });
   const [items, setItems] = useState<Partial<Record<Field, Item>>>({});
   const [regenLimit, setRegenLimit] = useState(false);
   const canRegen = !regenLimit && (usage?.singleRegeneratesLeft ?? 1) > 0;
-  const body = (extra: object) => ({ theme: theme.trim(), audience, tone, puzzleCount: Math.max(1, puzzleCount), difficulty, ...extra });
+  const body = (extra: object) => ({ theme: theme.trim(), audience, tone, ...(g.reader.trim() ? { reader: g.reader.trim() } : {}), puzzleCount: Math.max(1, puzzleCount), difficulty, ...extra });
   const patch = (k: Field, f: (x: Item) => Item | null) => setItems((prev) => ({ ...prev, [k]: prev[k] ? (f(prev[k]!) ?? undefined) : undefined }));
   const shown = FIELDS.filter((f) => want[f.key] && items[f.key]);
 
@@ -139,38 +133,29 @@ export function useSudokuAi({ flow, mixLabel, puzzleCount, difficulty }: { flow:
               unnumbered: true,
               meta: META,
               wide: true,
-              stackFooter: true,
-              title: "Add a title, theme and intro",
-              lead: "Booktol suggests the words for your book. Your puzzles are not changed. Nothing is saved until you check it.",
-              canNext: theme.trim().length >= 2 && Object.values(want).some(Boolean),
-              blockedHint: theme.trim().length >= 2 ? "Pick at least one thing to write" : "Tell Booktol what your book is about",
-              hint: "You can edit everything next",
-              nextLabel: "Create with AI",
-              nextIcon: <></>,
-              nextTestId: "ai-create",
-              onNext: () => {
-                void generate(true);
-                return false;
-              },
+              title: "",
+              hideFooter: true,
+              hideNext: true,
+              enter: false,
               body: (
-                <AiLayout side={side}>
-                  <ThemeField value={theme} onChange={setTheme} placeholder="Calm puzzles for travel" helper="A mood, a gift idea, a season or a hobby." />
-                  <div className="ai-row2">
-                    <SelectField id="ai-audience" label="Audience or age" value={audience} options={AUDIENCES} onChange={setAudience} />
-                    <SelectField id="ai-tone" label="Tone" value={tone} options={TONES} onChange={setTone} />
-                  </div>
-                  <fieldset className="ai-field ai-field-tight">
-                    <legend className="ai-label">What should Booktol write?</legend>
-                    {FIELDS.map((f) => (
-                      <Check key={f.key} id={`ai-want-${f.key}`} label={f.check} checked={want[f.key]} onChange={(v) => setWant((w) => ({ ...w, [f.key]: v }))} />
-                    ))}
-                  </fieldset>
-                  <div className="ai-mix">
-                    <p className="ai-label">From your puzzle mix</p>
-                    <SummaryRow label="Puzzle mix" value={mixLabel} />
-                    <p className="ai-helper ai-helper-dark">Difficulty and number of puzzles come from Step 1. Booktol makes the puzzles; AI only writes the words around them.</p>
-                  </div>
-                </AiLayout>
+                <GuidedPrompt
+                  tool="sudoku"
+                  name="Sudoku"
+                  mixHeading={false}
+                  g={g}
+                  set={set}
+                  usage={usage}
+                  canCreate={themeChosen(g) && Object.values(want).some(Boolean)}
+                  onCreate={() => void generate(true)}
+                  onBackOut={other}
+                  writes={FIELDS.map((f) => ({ key: f.key, label: f.check, checked: want[f.key], onChange: (v: boolean) => setWant((w) => ({ ...w, [f.key]: v })) }))}
+                  mix={
+                    <>
+                      <SummaryRow label="Puzzle mix" value={mixLabel} />
+                      <p className="ai-g-help">Difficulty and number of puzzles come from Step 1. Booktol makes the puzzles; AI only writes the words around them.</p>
+                    </>
+                  }
+                />
               ),
             };
 
