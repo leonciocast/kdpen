@@ -27,6 +27,18 @@ function read(tool: WordsTool): WordsLang | null {
   return v;
 }
 
+/** The current choice for a tool (outside React). */
+export function getWordsLanguage(tool: WordsTool): { lang: WordsLang; explicit: boolean } {
+  const v = read(tool);
+  return { lang: v ?? DEFAULT_WORDS_LANG, explicit: v !== null };
+}
+
+/** Listen for changes made anywhere on the page. Returns the unsubscribe. */
+export function onWordsLanguage(cb: () => void): () => void {
+  listeners.add(cb);
+  return () => void listeners.delete(cb);
+}
+
 export function setWordsLanguage(tool: WordsTool, lang: WordsLang): void {
   memory[tool] = parseWordsLang(lang);
   try {
