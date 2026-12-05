@@ -166,17 +166,27 @@ function readLine(raw: string, clues: boolean): Line {
     strong = true;
     s = bold[1];
   }
-  const emoji = s.match(EMOJI);
-  if (emoji && emoji[0].trim()) {
-    s = s.slice(emoji[0].length);
-    if (!MARKER.test(s)) strong = true;
-  }
+  // List markers (1. • ☐ ☑ [ ] …) must be read before emoji headings.
+  // Several of those symbols are Extended_Pictographic in Unicode 16 (Node 22,
+  // many browsers) and not in Unicode 17 (Node 24). If we strip "emoji" first,
+  // "☐ SEVEN" becomes a heading and the rest of the list is split off as a new theme.
   let marker = false;
-  const m = s.match(MARKER);
-  if (m && !strong && !NUMBER_ONLY.test(s)) {
-    // "A. Lincoln"-style false positives are rare; a lone letter marker needs text after it.
-    marker = true;
-    s = s.slice(m[0].length);
+  const takeMarker = () => {
+    const m = s.match(MARKER);
+    if (m && !strong && !NUMBER_ONLY.test(s)) {
+      // "A. Lincoln"-style false positives are rare; a lone letter marker needs text after it.
+      marker = true;
+      s = s.slice(m[0].length);
+    }
+  };
+  takeMarker();
+  if (!marker) {
+    const emoji = s.match(EMOJI);
+    if (emoji && emoji[0].trim()) {
+      s = s.slice(emoji[0].length);
+      takeMarker();
+      if (!marker) strong = true;
+    }
   }
   s = s.replace(/^\s*(?:\*\*|__)(.+?)(?:\*\*|__)/, "$1").trim();
   if (!s) return { raw, text: "", kind: "blank", marker: false, strong: false };

@@ -85,6 +85,20 @@ describe("list markers", () => {
   it("1. 1) - • * a) ☐ [ ] and plain lines all give the word", () => {
     expect(words("1. ONE\n2) TWO\n- THREE\n• FOUR\n* FIVE\na) SIX\n☐ SEVEN\n[ ] EIGHT\n[x] NINE\nTEN")).toEqual(["ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE", "TEN"]);
   });
+  it("checkbox symbols stay list markers, even when Unicode calls them pictographs", () => {
+    // ☐ and ☒ are Extended_Pictographic in Unicode 16 (Node 22) but not 17 (Node 24).
+    // ☑ ▪ ▫ ◻ ◼ ✔ are pictographs in both. A leading-emoji check used to turn the
+    // first of those into a heading and drop the rest of the list into a new theme.
+    const text = "☐ SEVEN\n☑ EIGHT\n☒ NINE\n▪ TEN\n▫ ELEVEN\n◻ TWELVE\n◼ THIRTEEN\n✔ FOURTEEN";
+    const r = parsePasted(text);
+    expect(r.themes).toHaveLength(1);
+    expect(r.themes[0].items.map((i) => i.word)).toEqual(["SEVEN", "EIGHT", "NINE", "TEN", "ELEVEN", "TWELVE", "THIRTEEN", "FOURTEEN"]);
+  });
+  it("an emoji heading still works, including when the next line is a checkbox item", () => {
+    const r = parsePasted("🌊 Under the Sea\n☐ whale\n☑ shark");
+    expect(r.themes.map((t) => t.name)).toEqual(["Under the Sea"]);
+    expect(r.themes[0].items.map((i) => i.word)).toEqual(["WHALE", "SHARK"]);
+  });
   it("comma, semicolon, tab and pipe separated words", () => {
     expect(words("apple, pear; plum\tkiwi | fig")).toEqual(["APPLE", "PEAR", "PLUM", "KIWI", "FIG"]);
   });
