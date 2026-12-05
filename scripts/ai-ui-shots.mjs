@@ -6,6 +6,13 @@ import { chromium } from "playwright";
 import { signIn } from "./lib/e2e-signin.mjs";
 import fs from "node:fs";
 
+/** Guided prompt (Figma 417-10447): type a theme, then Continue through Reader to "What should Booktol write?". */
+async function guided(page, theme) {
+  await page.fill("#ai-theme", theme);
+  await page.click('[data-testid="ai-g-continue"]');
+  await page.click('[data-testid="ai-g-continue"]');
+  await page.waitForSelector('[data-testid="ai-create"]');
+}
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const OUT = process.env.OUT ?? "review/ai";
 fs.mkdirSync(OUT, { recursive: true });
@@ -79,7 +86,7 @@ async function listTool(w, tool) {
   await page.waitForSelector('[data-testid="choose-ai"]');
   await page.click('[data-testid="choose-ai"]');
   await page.waitForSelector("#ai-theme");
-  await page.fill("#ai-theme", "Ocean animals for kids");
+  await guided(page, "Ocean animals for kids");
   await page.fill("#ai-count", "2");
   await page.evaluate(() => document.activeElement?.blur());
   await shot(page, `${tag}-2-prompt`);
@@ -127,7 +134,7 @@ async function listTool(w, tool) {
     const p2 = await newPage(w);
     await p2.goto(BASE + path);
     await p2.click('[data-testid="choose-ai"]');
-    await p2.fill("#ai-theme", "Space");
+    await guided(p2, "Space");
     await p2.click('[data-testid="ai-create"]');
     await p2.waitForSelector(fail === "error" ? '[data-testid="ai-error"]' : '[data-testid="ai-used-up"]');
     await shot(p2, `${tag}-${name}`);
@@ -161,7 +168,7 @@ async function sudoku(w) {
   await page.click('[data-testid="wizard-back"]');
   await page.click('[data-testid="choose-ai"]');
   await page.waitForSelector("#ai-theme");
-  await page.fill("#ai-theme", "Calm puzzles for travel");
+  await guided(page, "Calm puzzles for travel");
   await page.evaluate(() => document.activeElement?.blur());
   await shot(page, `${tag}-2-prompt`);
   S.hold = true;
@@ -195,7 +202,7 @@ async function sudoku(w) {
     const p2 = await newPage(w);
     await p2.goto(BASE + "/sudoku");
     await p2.click('[data-testid="choose-ai"]');
-    await p2.fill("#ai-theme", "Travel");
+    await guided(p2, "Travel");
     await p2.click('[data-testid="ai-create"]');
     await p2.waitForSelector(fail === "error" ? '[data-testid="ai-error"]' : '[data-testid="ai-used-up"]');
     await shot(p2, `${tag}-${name}`);

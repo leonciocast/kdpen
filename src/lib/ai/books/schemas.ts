@@ -6,7 +6,10 @@ import { z } from "zod";
 import { LIMITS } from "@/lib/limits";
 
 const theme = z.string().trim().min(2).max(120);
-const audience = z.enum(["kids", "teens", "adults", "seniors"]).default("adults");
+const audience = z.enum(["kids", "tweens", "teens", "adults", "seniors"]).default("adults");
+/** Guided prompt step 2: an optional reader in the member's words, and a tone. */
+const reader = z.string().trim().max(80).optional();
+const tone = z.enum(["warm", "playful", "calm", "classic", "educational"]).optional();
 const title = z.string().trim().min(2).max(60);
 /** How hard the words (word search) or clues (crossword) should be. */
 const level = z.enum(["easy", "medium", "hard"]).optional();
@@ -28,6 +31,8 @@ export const PlanRequest = z.object({
   tool: z.enum(["word-search", "crossword"]),
   theme,
   audience,
+  reader,
+  tone,
   puzzleCount: z.number().int().min(1).max(200),
   /** Recent titles to steer away from. */
   avoid: z.array(z.string().trim().max(80)).max(10).default([]),
@@ -49,6 +54,8 @@ export const WordListsRequest = z.object({
   ...runFields,
   theme,
   audience,
+  reader,
+  tone,
   /** Puzzle titles to fill, at most 20 per request (the browser sends batches). */
   titles: z.array(title).min(1).max(WORDS_PER_CALL),
   wordsPerPuzzle: z.number().int().min(8).max(Math.min(30, LIMITS.maxWordsPerPuzzle)).default(16),
@@ -68,6 +75,8 @@ export const CrosswordWordsRequest = z.object({
   ...runFields,
   theme,
   audience,
+  reader,
+  tone,
   titles: z.array(title).min(1).max(CROSSWORDS_PER_CALL),
   /** Candidate answers per puzzle (the layout engine may leave a few out). */
   wordsPerPuzzle: z.number().int().min(10).max(LIMITS.maxCluesPerCrossword).default(20),
@@ -101,7 +110,8 @@ export const SudokuFrontMatterRequest = z.object({
   audience,
   puzzleCount: z.number().int().min(1).max(LIMITS.maxSudokus).default(100),
   difficulty: z.enum(["easy", "medium", "hard", "mixed"]).default("mixed"),
-  tone: z.enum(["warm", "playful", "calm", "classic"]).default("warm"),
+  reader,
+  tone: z.enum(["warm", "playful", "calm", "classic", "educational"]).default("warm"),
 });
 export type SudokuFrontMatterRequest = z.infer<typeof SudokuFrontMatterRequest>;
 

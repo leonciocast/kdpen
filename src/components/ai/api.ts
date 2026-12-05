@@ -124,6 +124,8 @@ export interface TrendingChip {
   theme: string;
   tag?: "High demand" | "Low competition" | "Rising";
   score?: 1 | 2 | 3;
+  /** Short evidence-based reason (3–5 words) for the guided prompt's trending rows. */
+  reason?: string;
 }
 export interface Opportunities {
   source: "amazon" | "evergreen";
@@ -140,7 +142,13 @@ const oppCache = new Map<OppTool, Opportunities>();
 export function readOpportunities(j: unknown): Opportunities {
   const o = j as Partial<Opportunities> | null;
   if (!o || typeof o !== "object" || !Array.isArray(o.evergreen)) return EVERGREEN_ONLY;
-  const chips = o.source === "amazon" && Array.isArray(o.chips) ? o.chips.filter((c) => c && typeof c.theme === "string" && c.theme.length <= 40).slice(0, 8) : [];
+  const chips =
+    o.source === "amazon" && Array.isArray(o.chips)
+      ? o.chips
+          .filter((c) => c && typeof c.theme === "string" && c.theme.length <= 40)
+          .slice(0, 8)
+          .map((c) => ({ theme: c.theme, tag: c.tag, score: c.score, ...(typeof c.reason === "string" && c.reason.length <= 40 ? { reason: c.reason } : {}) }))
+      : [];
   const evergreen = o.evergreen.filter((t): t is string => typeof t === "string" && t.length <= 40);
   const check = o.check === true;
   if (!chips.length) return { ...EVERGREEN_ONLY, evergreen: evergreen.length ? evergreen : EVERGREEN_THEMES, check };
@@ -161,7 +169,7 @@ export async function fetchOpportunities(tool: OppTool): Promise<Opportunities> 
 export function useOpportunities(tool: OppTool | undefined): Opportunities | null {
   const [o, setO] = useState<Opportunities | null>(tool ? (oppCache.get(tool) ?? null) : EVERGREEN_ONLY);
   useEffect(() => {
-    // Initial state already holds a cached answer; a ThemeField's tool never changes.
+    // Initial state already holds a cached answer; a prompt's tool never changes.
     if (!tool || oppCache.has(tool)) return;
     let live = true;
     const slow = setTimeout(() => live && setO((cur) => cur ?? EVERGREEN_ONLY), 2000);
@@ -216,9 +224,18 @@ export function shortDay(iso: string | null): string | null {
 }
 export const AUDIENCES = [
   { value: "kids", label: "Kids 6–9" },
+  { value: "tweens", label: "Kids 9–12" },
   { value: "teens", label: "Teens" },
   { value: "adults", label: "Adults" },
-  { value: "seniors", label: "Seniors" },
+  { value: "seniors", label: "Seniors (large print)" },
 ] as const;
+/** Step 2 tone (guided prompt), the same four for every tool. */
+export const TONES = [
+  { value: "warm", label: "Warm and friendly" },
+  { value: "playful", label: "Fun and playful" },
+  { value: "calm", label: "Calm and relaxing" },
+  { value: "educational", label: "Educational" },
+] as const;
+export type Tone = (typeof TONES)[number]["value"];
 export type Audience = (typeof AUDIENCES)[number]["value"];
 export const PRICING_URL = "https://booktol.com/frontend-pages/pricing";

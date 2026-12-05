@@ -27,13 +27,15 @@ interface Props {
   fixedGrid?: number;
   /** Create with AI: the difficulty picked there also sets Step 2's difficulty. */
   onAiLevel?: (l: Level) => void;
+  /** Step 2's current difficulty: Create with AI step 3 starts from it and stays in sync. */
+  aiLevel?: Level;
 }
 
 type Mode = "paste" | "type" | "upload" | "ai";
 
 const SHOW = 200;
 
-export default function StepWords({ entries, setEntries, flow, wordsPerPuzzle = 20, fixedGrid, onAiLevel }: Props) {
+export default function StepWords({ entries, setEntries, flow, wordsPerPuzzle = 20, fixedGrid, onAiLevel, aiLevel }: Props) {
   const [input, setInput] = useState("");
   const [theme, setTheme] = useState("");
   const [query, setQuery] = useState("");
@@ -141,6 +143,7 @@ export default function StepWords({ entries, setEntries, flow, wordsPerPuzzle = 
     wordsPerPuzzle,
     maxLetters: Math.min(15, fixedGrid ?? 15),
     onLevel: onAiLevel,
+    level: aiLevel,
     keep: (themes) => addThemed(themes.map((t, i) => ({ id: -1 - i, name: t.name, items: t.items, duplicates: [], rejected: [] }))),
   });
 

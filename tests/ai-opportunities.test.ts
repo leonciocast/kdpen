@@ -24,7 +24,7 @@ describe("which chips the prompt gets", () => {
     expect(a.source).toBe("amazon");
     expect(a.updated).toBe("2026-12-05");
     expect(a.chips).toHaveLength(8);
-    expect(a.chips[0]).toEqual({ theme: "Murder mystery", tag: "Rising", score: 3 });
+    expect(a.chips[0]).toEqual({ theme: "Murder mystery", tag: "Rising", score: 3, reason: "Climbing the daily lists" });
     expect(a.evergreen).not.toContain("Travel");
   });
   it("1-5 fresh chips: trending first, then untagged evergreen up to 6, no duplicates", () => {
@@ -38,7 +38,7 @@ describe("which chips the prompt gets", () => {
     expect(a.evergreen).toEqual(["Dinosaurs", "Sports", "Food", "Travel", "Holidays"]);
     const one = pickChips(parseFeed(feedOf("2026-12-05", 6)), "sudoku", NOW);
     expect(one.chips).toHaveLength(6);
-    expect(one.chips[0]).toEqual({ theme: "Travel", tag: "High demand", score: 3 });
+    expect(one.chips[0]).toEqual({ theme: "Travel", tag: "High demand", score: 3, reason: "Many books selling well" });
     expect(one.chips.filter((c) => c.theme === "Travel")).toHaveLength(1);
     expect(one.evergreen).not.toContain("Travel");
   });

@@ -1,14 +1,27 @@
-# Trending on Amazon theme chips (Create with AI)
+# Trending on Amazon themes and the guided Create with AI prompt
 
-Under **What is your book about?** on the word search, crossword and sudoku prompts:
+Create with AI for word search, crossword and sudoku is a guided 3-step prompt (Booktol Designer, Figma
+LHUbPjgNVPe7tL3VkNUERx section 417-10447, components 417-10448, build note 422:14258), in `src/components/ai/Guided.tsx`:
 
-1. **Trending on Amazon** header with "Updated <day>" and an info icon (tooltip: *Based on Booktol's daily scan of Amazon bestseller lists and search suggestions.*)
-2. 6–8 trending chips (when fewer than 6 are fresh, untagged evergreen chips fill the row; with none, evergreen only), each fresh chip with a tag: **High demand** (#8A5200 on #FEF5E5), **Low competition** (#0B6B58 on #E6FFFA) or **Rising** (#0B6A99 on #E8F7FF, with a 12px trending-up icon)
-3. **Suggested themes** (evergreen chips)
-4. The text input and its helper line
+1. **Choose a theme**: the top 3 **Trending on Amazon** rows (radio rows, one tag each: **High demand** #8A5200 on #FEF5E5,
+   **Low competition** #0B6B58 on #E6FFFA, **Rising** #0B6A99 on #E8F7FF with a trending-up icon, and a 3–5 word reason from the
+   evidence, never a number), the header with "Updated <day>" and the 280px info tooltip (*Based on Booktol's daily scan of Amazon
+   bestseller lists and search suggestions.*), **More ideas** (collapsed; four groups of four ideas), and **Or type your own** with the
+   theme check. A row, an idea and a typed theme are one choice; the latest wins. Continue stays disabled (Disabled fill, #4A5870
+   label) until a theme is chosen, including while loading, in the fallback and with More ideas open.
+   Loading shows three skeleton rows; with no trending data a quiet line reads "Trending themes aren't available right now. Pick an
+   idea below or type your own." and More ideas opens.
+2. **Who is it for?**: Reader (Kids 6–9, Kids 9–12, Teens, Adults, Seniors (large print)), an optional "Or describe your reader"
+   field (sent as `reader`, max 80 characters, quoted in the model prompt as a description), and Tone (Warm and friendly, Fun and
+   playful, Calm and relaxing, Educational).
+3. **What should Booktol write?**: word search "Word list for each puzzle" (always on) and "A theme for each puzzle" on, Book title and
+   Intro off; crossword the same with "Words and clues"; sudoku Book title, Theme line and Intro on. The puzzle mix (word search
+   difficulty from Step 2's setting, kept in sync; number of puzzles; sudoku's read-only mix row), "From your puzzle settings ·
+   change anytime", the compact credits meter, the review note and **Create with AI**.
 
-Clicking a chip fills the theme. While loading, a skeleton row shows for up to 2 s.
-With no usable data the prompt shows the evergreen chips plus "Trending themes aren't available right now." Members never see an error.
+Finished steps fold into a summary with Edit above the card; Edit reopens that step and keeps later answers. The screens are one
+720px column (16px sides at 390); the tool header, the 6-step bar and the credits side panel are hidden while the prompt is open.
+For word search and crossword, a kept Book title / Intro goes to Export with the kept lists (the check screen says so).
 
 ## Where the data comes from
 
@@ -29,22 +42,24 @@ to 6 with untagged evergreen chips (no duplicates), which then leave the Suggest
 a type whose last good scan is older than 36 hours.
 
 `GET /api/ai/opportunities?type=` (paid members only, `Cache-Control: private, max-age=3600`) answers
-`{source: "amazon" | "evergreen", updated, chips[{theme, tag, score}], evergreen[]}`.
+`{source: "amazon" | "evergreen", updated, chips[{theme, tag, score, reason}], evergreen[], check}`. `reason` is picked in
+`feed.ts` (`reasonFor`) from the scanner's public evidence.
 
 ## Screenshots
 
-`node scripts/opportunity-shots.mjs` with the app on the mock sign-in (`scripts/mock-booktol.mjs`) and
-`OPPORTUNITIES_FEED_URL` pointing at a scanner answer.
+`node scripts/guided-shots.mjs` with the app on the mock sign-in (`scripts/mock-booktol.mjs`), `OPPORTUNITIES_FEED_URL` pointing at
+a scanner answer and `OPPORTUNITIES_CHECK_ENABLED=1`: every step for the three tools at 1440 and 390, word search's step 1 states
+(nothing chosen, more ideas, loading, fallback, tooltip, check good / crowded / low demand with stubbed check answers), plus
+assertions (720px column, hidden chrome, Continue rules, latest choice wins, Edit keeps answers, reasons 3–5 words).
 
-## Theme check (DRAFT, needs a Designer frame before it ships)
+## Theme check (PM/AI/ThemeCheck)
 
-Under the theme input, "Check "<theme>" on Amazon" asks `GET /api/ai/opportunities/check?type=&theme=` (paid members only).
-The route forwards to keywords-api `GET /api/v1/internal/opportunities/check` with the service key and shows:
-- rated: "On Amazon (<matched theme>)" with demand and competition tags (existing chip tag styles) and Rising when it applies;
-- unknown: "Not enough Amazon data for this theme yet.";
-- unavailable: "The Amazon check isn't available right now." (switched off, keywords-api down, stale data or rate limited).
-Up to 3 "Try instead" chips fill the theme input. The check is off unless `OPPORTUNITIES_CHECK_ENABLED=1`
+About 600 ms after the member stops typing their own theme, `GET /api/ai/opportunities/check?type=&theme=` (paid members only)
+asks keywords-api `GET /api/v1/internal/opportunities/check` with the service key. The line shows "Checking this theme…", then
+**Good choice:** (e.g. "steady demand, moderate competition"), **Crowded:** "many similar books." or **Low demand:** "few people
+search for this.", the last two with one "Try <theme>" link that fills the field. Unknown or unavailable answers show nothing.
+The check is advice only and never blocks Continue. It is off unless `OPPORTUNITIES_CHECK_ENABLED=1`
 (URL: `OPPORTUNITIES_CHECK_URL`, else `OPPORTUNITIES_FEED_URL` + `/check`). Themes are 2–60 characters (letters, digits, space, ' & , . -);
 answers are cached 6 h per type and theme; each member can run 30 checks an hour. Code: `src/lib/ai/opportunities/check.ts`,
-`src/app/api/ai/opportunities/check/route.ts`, `ThemeCheck` in `src/components/ai/parts.tsx`, tests `tests/ai-theme-check.test.ts`,
-screenshots `scripts/theme-check-shots.mjs`.
+`src/app/api/ai/opportunities/check/route.ts`, `ThemeCheckLine` and `verdictOf` in `src/components/ai/Guided.tsx`, tests
+`tests/ai-theme-check.test.ts` and `tests/ai-guided.test.ts`.
