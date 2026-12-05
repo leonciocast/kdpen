@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
  * `recheck` (the page to return to): ask booktol.com again right now, through /auth/recheck
  * (skips the gate's short memory of the last answer). A plain form, so it works before scripts load.
  */
-export default function RetryButton({ label, primary, auto, recheck }: { label: string; primary?: boolean; auto?: boolean; recheck?: string }) {
+export default function RetryButton({ label, primary, auto, recheck, inline }: { label: string; primary?: boolean; auto?: boolean; recheck?: string; inline?: boolean }) {
   const [busy, setBusy] = useState(false);
   // On the "one moment" screen, quietly try once more by itself after a short pause.
   useEffect(() => {
@@ -17,10 +17,10 @@ export default function RetryButton({ label, primary, auto, recheck }: { label: 
     const t = window.setTimeout(() => location.reload(), 8000);
     return () => window.clearTimeout(t);
   }, [auto]);
-  const cls = `btn ${primary ? "btn-primary" : "btn-light"}`;
+  const cls = inline ? "bt-inline-link" : `btn ${primary ? "btn-primary" : "btn-light"}`;
   if (recheck) {
     return (
-      <form method="get" action="/auth/recheck" className="d-inline" onSubmit={() => setBusy(true)}>
+      <form method="get" action="/auth/recheck" className={inline ? "bt-inline-form" : "d-inline"} onSubmit={() => setBusy(true)}>
         <input type="hidden" name="next" value={recheck} />
         <button type="submit" className={cls} data-testid="gate-retry" disabled={busy}>
           {busy ? "Checking…" : label}

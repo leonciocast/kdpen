@@ -12,7 +12,7 @@ export default function SudokuGrid({ puzzle, showSolution, maxWidth = 520, id }:
         row.map((v, c) => {
           const shown = v || (showSolution ? puzzle.solution[r][c] : 0);
           return shown ? (
-            <text key={`${r}-${c}`} x={c * C + C / 2} y={r * C + C / 2 + 1} textAnchor="middle" dominantBaseline="central" fontSize={22} fontWeight={v ? 700 : 500} fill={v ? "#0f172a" : "#4f46e5"} fontFamily="DejaVu Sans, Arial, sans-serif">
+            <text key={`${r}-${c}`} x={c * C + C / 2} y={r * C + C / 2 + 1} textAnchor="middle" dominantBaseline="central" fontSize={22} fontWeight={v ? 700 : 500} fill={v ? "#2a3547" : "#355ce0"} fontFamily="DejaVu Sans, Arial, sans-serif">
               {shown}
             </text>
           ) : null;

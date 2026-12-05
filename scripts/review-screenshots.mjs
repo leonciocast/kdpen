@@ -61,6 +61,7 @@ await page.click('[data-testid="difficulty-hard"]'); // picks and moves on to si
 await shot(page, "03_ws_step2_settings");
 await next(); // -> rules
 await next(); // -> place words
+await page.click('[data-testid="placement-advanced"] > summary');
 await page.click('[data-testid="mode-manual"]');
 await pause();
 await page.click('[data-word="ICE CREAM"]');

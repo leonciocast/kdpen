@@ -34,8 +34,7 @@ async function one(spec) {
   const tid = (id) => `[data-testid="${id}"]`;
   const click = async (id) => (await page.click(tid(id), { timeout: 30000 }), await page.waitForTimeout(250));
   try {
-    await page.goto(BASE + "/word-search", { waitUntil: "networkidle" });
-    await click("ws-type-mystery");
+    await page.goto(BASE + "/word-search?type=mystery", { waitUntil: "networkidle" });
     await click("my-source-starter");
     await click("my-starter-next");
     await click(`my-count-${spec.count}`);

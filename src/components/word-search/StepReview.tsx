@@ -1,7 +1,7 @@
 "use client";
 import React, { useState } from "react";
 import { BsArrowRepeat, BsCheck2Square, BsEye, BsMagic, BsPencil } from "react-icons/bs";
-import { Panel, SubStep } from "@/components/ui/Panel";
+import { Panel } from "@/components/ui/Panel";
 import Callout from "@/components/ui/Callout";
 import { FlowCtl, QuestionFlow } from "@/components/ui/Flow";
 import PuzzleGrid, { SolutionStyle } from "./PuzzleGrid";
@@ -35,9 +35,19 @@ export default function StepReview({ puzzles, active, setActive, updateActive, s
             <PuzzleTabs puzzles={puzzles} active={active} onSelect={setActive} />
           </div>
           {puzzle.grid ? (
+            <>
             <div className="pg-grid-wrap">
               <PuzzleGrid id="review-grid" size={puzzle.size} shape={puzzle.shape} letters={puzzle.grid} placements={puzzle.placements} colors={colorsFor(puzzle)} solution={solution} />
             </div>
+            <div className="pg-words-to-find" data-testid="words-to-find">
+              <div className="pg-words-to-find-label">Words to find</div>
+              <ul>
+                {listedWords(puzzle).map((w) => (
+                  <li key={w}>{w}</li>
+                ))}
+              </ul>
+            </div>
+            </>
           ) : (
             <Callout tone="warn">
               This puzzle isn&apos;t finished yet, so it won&apos;t be in your book.{" "}
@@ -50,8 +60,7 @@ export default function StepReview({ puzzles, active, setActive, updateActive, s
         </div>
         <div className="col-lg-5 col-xl-4">
           <Panel tone="action" title="Check this puzzle" icon={<BsCheck2Square />}>
-            <SubStep n={1} title="Check the answers">
-            <div className="form-check form-switch">
+            <div className="form-check form-switch pg-switch-row">
               <input
                 className="form-check-input"
                 type="checkbox"
@@ -61,10 +70,11 @@ export default function StepReview({ puzzles, active, setActive, updateActive, s
                 onChange={(e) => setSolution(e.target.checked ? style : "hidden")}
                 disabled={!puzzle.grid}
               />
-              <label className="form-check-label fw-semibold" htmlFor="showSolution">
+              <label className="form-check-label" htmlFor="showSolution">
                 Show solution
               </label>
             </div>
+            <div className="pg-field-label mt-3">Solution style</div>
             <div className="btn-group btn-group-sm mt-2" role="group" aria-label="Solution style">
               {(["color", "bw"] as const).map((s) => (
                 <button
@@ -80,13 +90,10 @@ export default function StepReview({ puzzles, active, setActive, updateActive, s
                 </button>
               ))}
             </div>
-            </SubStep>
-            <SubStep n={2} optional title="Rename it">
-              <label className="visually-hidden" htmlFor="puzzleTitle">
-                Puzzle title
-              </label>
-              <input id="puzzleTitle" className="form-control" value={puzzle.title} onChange={(e) => updateActive((p) => ({ ...p, title: e.target.value }))} />
-            </SubStep>
+            <label className="pg-field-label mt-3" htmlFor="puzzleTitle">
+              Rename it <span className="pg-field-optional">(optional)</span>
+            </label>
+            <input id="puzzleTitle" className="form-control" value={puzzle.title} onChange={(e) => updateActive((p) => ({ ...p, title: e.target.value }))} />
           </Panel>
           <Panel tone="options" title="Change this puzzle" optional className="mt-3">
             <div className="form-label small">Words ({listedWords(puzzle).length})</div>

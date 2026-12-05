@@ -33,6 +33,7 @@ await page.click("text=Same size for all");
 await page.fill("#gridSize", "15");
 await page.click('[data-testid="wizard-next"]'); // size -> rules
 await page.click('[data-testid="wizard-next"]'); // rules -> place words
+await page.click('[data-testid="placement-advanced"] > summary');
 await page.click('[data-testid="mode-manual"]');
 await page.waitForTimeout(300);
 const cell = (r, c) => page.locator(`#active-grid [data-cell="${r},${c}"]`);

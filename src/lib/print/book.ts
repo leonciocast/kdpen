@@ -449,7 +449,7 @@ export function renderBook(opts: RenderBookOptions): RenderedBook {
   registerFonts(pdf, familiesFor(design), opts.fonts);
   pdf.setFont(SANS, "normal");
   const fm = opts.frontMatter;
-  pdf.setProperties({ title: fm?.title || "Puzzle Book", author: fm?.author || "", subject: fm?.subtitle || "", creator: "Puzzle Generator" });
+  pdf.setProperties({ title: fm?.title || "Puzzle Book", author: fm?.author || "", subject: fm?.subtitle || "", creator: "Booktol" });
 
   // Page numbers for the table of contents.
   const pageOf = (kind: PageKind) => kinds.indexOf(kind) + 1;

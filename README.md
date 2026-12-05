@@ -1,4 +1,4 @@
-# Puzzle Generator (kdpen)
+# Booktol puzzle maker (kdpen)
 
 A Next.js site for making print-ready puzzle books for Amazon KDP. It has three guided tools:
 **Word Search**, **Crossword** and **Sudoku**.

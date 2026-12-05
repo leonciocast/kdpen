@@ -8,13 +8,14 @@ export interface WizardStep {
 
 /** Numbered stepper with progress bar. Steps beyond `maxReachable` are disabled. */
 export function Stepper({ steps, current, maxReachable, onSelect }: { steps: WizardStep[]; current: number; maxReachable: number; onSelect: (i: number) => void }) {
-  const pct = ((current + 1) / steps.length) * 100;
+  // Share of the steps already finished (step 4 of 6 = 50%).
+  const pct = (current / steps.length) * 100;
   return (
-    <nav aria-label="Progress" className="no-print">
+    <nav aria-label="Progress" className="no-print pg-progress-nav">
       <div className="pg-step-meta">
-        <span>
-          Step {current + 1} of {steps.length}: <strong className="text-body">{steps[current].label}</strong>
-        </span>
+        <strong>
+          Step {current + 1} of {steps.length} · {steps[current].label}
+        </strong>
         <span>{Math.round(pct)}% complete</span>
       </div>
       <div className="pg-progress" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label="Progress">
@@ -24,8 +25,8 @@ export function Stepper({ steps, current, maxReachable, onSelect }: { steps: Wiz
         {steps.map((s, i) => {
           const state = i === current ? "current" : i < current ? "done" : "";
           return (
-            <li key={s.label} className={`pg-step ${state}`}>
-              <button type="button" disabled={i > maxReachable} onClick={() => onSelect(i)} aria-current={i === current ? "step" : undefined} title={s.label}>
+            <li key={s.label} className={`pg-step ${state}`} data-state={state || "upcoming"}>
+              <button type="button" disabled={i > maxReachable} onClick={() => onSelect(i)} aria-current={i === current ? "step" : undefined} aria-label={`Step ${i + 1}: ${s.label}`} title={s.label}>
                 <span className="pg-step-num">{i < current ? <BsCheck2 /> : i + 1}</span>
                 <span className="pg-step-label">{s.label}</span>
               </button>

@@ -33,7 +33,7 @@ export default function CrosswordGrid({ cw, showAnswers, maxWidth = 620, id }: {
                 </text>
               )}
               {showAnswers && (
-                <text x={c * C + C / 2} y={r * C + C / 2 + 4} textAnchor="middle" dominantBaseline="central" fontSize={18} fontWeight={700} fill="#4338ca" fontFamily="DejaVu Sans, Arial, sans-serif">
+                <text x={c * C + C / 2} y={r * C + C / 2 + 4} textAnchor="middle" dominantBaseline="central" fontSize={18} fontWeight={700} fill="#355ce0" fontFamily="DejaVu Sans, Arial, sans-serif">
                   {ch}
                 </text>
               )}

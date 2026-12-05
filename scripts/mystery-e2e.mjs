@@ -59,24 +59,26 @@ async function buildCases() {
   await pause(400);
 }
 
-// ---- 1. type question
+// ---- 1. no type question: Classic is the only type at launch, mystery is hidden
 await page.goto(BASE + "/word-search", { waitUntil: "networkidle" });
 await hideToasts();
-check((await q()) === "type", "Word Search opens on the type question");
-const cards = await page.$$eval(".pg-ws-types .pg-choice-card", (els) => els.map((e) => ({ id: e.dataset.testid, disabled: e.disabled })));
-check(cards[0]?.id === "ws-type-mystery" && cards[1]?.id === "ws-type-classic", "Murder Mystery is the first card, Classic the second");
-check(cards.filter((c) => c.disabled).length === 2, "two greyed 'Coming soon' cards");
-await shot("01_type_cards");
+check((await q()) !== "type" && !!(await page.$('[data-testid="choose-paste"]')), "Word Search opens straight at Add words (no type question)");
+check(!(await page.$('[data-testid="ws-type-mystery"], [data-testid="ws-change-type"]')), "no Murder Mystery card and no 'Change type' link");
+check(!(await page.locator("body").innerText()).match(/Murder Mystery|Hidden picture|Secret code|Coming soon/i), "Murder Mystery, Hidden picture and Secret code are hidden");
+await shot("01_opens_at_add_words");
+check((await page.getAttribute('[data-testid="wizard-back"]', "href")) === "https://booktol.com/kdp-create/low-content/activity-books", "Back from the first question goes to Activity books on booktol.com");
 
-// ---- 2. classic still works
-await click("ws-type-classic");
-check(!!(await page.$('[data-testid="choose-paste"]')), "Classic opens the existing word flow");
-check(page.url().includes("type=classic"), "the type is kept in the address");
-await click("wizard-back");
-check((await q()) === "type", "Back from the first classic question returns to the type question");
+// ---- 2. the mystery tool itself only opens in a preview build (NEXT_PUBLIC_MYSTERY_PREVIEW=1)
+await page.goto(BASE + "/word-search?type=mystery", { waitUntil: "networkidle" });
+await hideToasts();
+if (!(await page.$('[data-testid="my-source-starter"]'))) {
+  check(!!(await page.$('[data-testid="choose-paste"]')), "?type=mystery still opens Classic in a normal build");
+  console.log("Mystery is hidden in this build; rebuild with NEXT_PUBLIC_MYSTERY_PREVIEW=1 to test the mystery tool.");
+  await browser.close();
+  finish();
+}
 
 // ---- 3. mystery: starter pack
-await click("ws-type-mystery");
 check((await q()) === "source", "Mystery starts with the case source");
 await shot("02_case_source");
 await click("my-source-starter");
@@ -193,7 +195,7 @@ check(!(await page.$('[data-testid="my-problems"]')), "templated cases pass ever
 const m = await browser.newContext({ viewport: { width: 390, height: 844 } });
 const mp = await m.newPage();
 await mp.goto(BASE + "/word-search", { waitUntil: "networkidle" });
-await mp.screenshot({ path: `${OUT}/15_type_cards_narrow.png`, fullPage: true });
+await mp.screenshot({ path: `${OUT}/15_word_search_narrow.png`, fullPage: true });
 await m.close();
 
 await browser.close();

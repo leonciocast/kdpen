@@ -118,7 +118,7 @@ const PuzzleGrid: React.FC<PuzzleGridProps> = ({
       {startCells &&
         Array.from(startCells).map((k) => {
           const [r, c] = k.split(",").map(Number);
-          return <rect key={`ok-${k}`} x={c * CELL + 1} y={r * CELL + 1} width={CELL - 2} height={CELL - 2} rx={5} fill="#4f46e5" fillOpacity={0.09} pointerEvents="none" />;
+          return <rect key={`ok-${k}`} x={c * CELL + 1} y={r * CELL + 1} width={CELL - 2} height={CELL - 2} rx={5} fill="#5d87ff" fillOpacity={0.12} pointerEvents="none" />;
         })}
 
       {/* Preview of where the selected word would go */}

@@ -30,20 +30,23 @@ server block that proxies to it.
 3. **Server env file** `/var/www/puzzles-web/shared/.env` (owner ubuntu:www-data, mode 0640). Names only:
    - `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`: the same Booktol user pool and web app client booktol.com uses.
    - `BEDROCK_DISABLED=1` (keep; AI mysteries stay off).
+   - Never set `NEXT_PUBLIC_MYSTERY_PREVIEW` or `BEDROCK_MOCK` here (test-only; the deploy refuses them).
    - Nothing else is needed: the sign-in, plan-check and pricing URLs default to booktol.com.
    No AWS keys go in this file while AI mysteries are off.
 
-4. **Deploy** (from the Mac, on the approved commit):
+4. **Deploy** (from the Mac, on the approved commit of `main`; the script refuses anything that is not on `main`):
    `HOST=ubuntu@<booktol-ec2-host> KEY_PATH=<ssh key> bash deploy/puzzles/deploy.sh --approved <sha>`
    It runs lint, tests and the build locally, uploads to a new release folder, builds there, switches the `current`
    symlink, restarts `puzzles-web`, and **refuses to finish (rolls back) unless a signed-out visit is redirected
    to Booktol sign-in and the API answers 401**, so the tools can't go live open. Then it installs the HTTPS nginx block.
 
 5. **Smoke test as a real user:** signed out → Booktol sign-in → back to the tool; a non-paying test account sees
-   the upgrade screen; a paying account can make and download a book.
+   the upgrade screen ("See plans" → booktol.com pricing, no price shown); a paying account can make and download a book.
+   Check the Booktol header (avatar → Account, Billing, Sign out), the breadcrumb links back to booktol.com/kdp-create,
+   and the Booktol logo in the browser tab (favicon.svg, with ICO/PNG fallbacks).
 
 6. **Booktol KDP Create links** (booktol.com/kdp-create Activity books "Open tool"):
-   - Word search: `https://puzzles.booktol.com/word-search?type=classic`
+   - Word search: `https://puzzles.booktol.com/word-search` (Classic is the only type; it opens at "Add words")
    - Sudoku: `https://puzzles.booktol.com/sudoku`
    - Crossword: `https://puzzles.booktol.com/cross-word`
 
