@@ -4,13 +4,49 @@
 # certificate and env-file steps that must be done first.
 #
 #   HOST=ubuntu@<booktol-ec2-host> KEY_PATH=~/.ssh/<key>.pem bash deploy/puzzles/deploy.sh --approved <commit-sha>
+#   HOST=... KEY_PATH=... bash deploy/puzzles/deploy.sh --check-node     (read-only: only checks the server's Node)
+#
+# Node: Next 16 needs Node >= 20.9, but the host's system Node is 18.19.1 (other Booktol apps depend on it, so it is
+# left alone). puzzles-web builds and runs with the exact nvm binary below, the same one booktol-web.service uses.
+# The same path is in puzzles-web.service; tests/deploy-node.test.ts keeps the two in step.
 #
 # Releases go to /var/www/puzzles-web/releases/<timestamp>; "current" is a symlink, so a rollback
 # is one symlink switch + restart (printed at the end).
 set -euo pipefail
 
+NODE_BIN=/home/ubuntu/.nvm/versions/node/v20.20.2/bin/node
+NODE_DIR="${NODE_BIN%/node}"
+
+# Read-only check of the pinned Node on the server (also run as the first remote step of a real deploy).
+# Prints what is there; changes nothing. Args: pinned node path.
+check_node_script='
+set -u
+NODE_BIN="$1"
+echo "system node : $(command -v node || echo none) $(node --version 2>/dev/null || true)"
+if [[ ! -x "$NODE_BIN" ]]; then
+  echo "ERROR: pinned Node not found: $NODE_BIN" >&2
+  echo "Installed nvm versions: $(ls "$(dirname "$(dirname "$(dirname "$NODE_BIN")")")" 2>/dev/null | tr "\n" " ")" >&2
+  echo "Nothing was changed. Ask Leoncio before installing or re-pinning Node (see deploy/puzzles/README.md, Node)." >&2
+  exit 1
+fi
+v="$("$NODE_BIN" --version)"
+echo "pinned node : $NODE_BIN $v"
+"$NODE_BIN" -e '"'"'const [a,b]=process.versions.node.split(".").map(Number); if (a<20||(a===20&&b<9)) { console.error("ERROR: Node >= 20.9 needed for Next 16, found "+process.versions.node); process.exit(1) }'"'"'
+[[ -x "$(dirname "$NODE_BIN")/npm" ]] || { echo "ERROR: npm not found next to $NODE_BIN" >&2; exit 1; }
+echo "pinned npm  : $(PATH="$(dirname "$NODE_BIN"):$PATH" npm --version)"
+echo "Node check OK."
+'
+
+if [[ "${1:-}" == "--check-node" ]]; then
+  : "${HOST:?set HOST=ubuntu@<booktol-ec2-host>}"
+  : "${KEY_PATH:?set KEY_PATH to your SSH key}"
+  ssh -i "$KEY_PATH" -o ConnectTimeout=15 "$HOST" bash -s -- "$NODE_BIN" <<<"$check_node_script"
+  exit $?
+fi
+
 if [[ "${1:-}" != "--approved" || -z "${2:-}" ]]; then
   echo "Usage: HOST=... KEY_PATH=... $0 --approved <commit-sha>   (Leoncio only)" >&2
+  echo "       HOST=... KEY_PATH=... $0 --check-node             (read-only Node check)" >&2
   exit 64
 fi
 SHA="$2"
@@ -29,6 +65,8 @@ echo "==> Local checks"
 [[ "$(git rev-parse HEAD)" == "$SHA"* ]] || { echo "HEAD is not the approved commit $SHA"; exit 1; }
 git fetch -q origin main
 git merge-base --is-ancestor HEAD origin/main || { echo "The approved commit is not on main. Deploy main only."; exit 1; }
+grep -q "^ExecStart=$NODE_BIN " deploy/puzzles/puzzles-web.service \
+  || { echo "puzzles-web.service does not start with the pinned Node ($NODE_BIN). Fix the unit or NODE_BIN."; exit 1; }
 npm ci --no-audit --no-fund
 npm run lint
 npm test
@@ -45,11 +83,16 @@ rsync -az --delete -e "ssh -i \"$KEY_PATH\"" \
   --exclude .git --exclude node_modules --exclude .next --exclude review --exclude '.env*' \
   ./ "$HOST:$REL/"
 
-echo "==> Build on the server"
-"${SSH[@]}" bash -s -- "$REL" "$APP" <<'REMOTE'
+echo "==> Check the server's Node (pinned: $NODE_BIN)"
+"${SSH[@]}" bash -s -- "$NODE_BIN" <<<"$check_node_script" || { echo "Node check failed on the server. Nothing was switched on."; exit 1; }
+
+echo "==> Build on the server (with the pinned Node, not the system one)"
+"${SSH[@]}" bash -s -- "$REL" "$APP" "$NODE_DIR" <<'REMOTE'
 set -euo pipefail
-REL="$1"; APP="$2"
-node -e 'const [a,b]=process.versions.node.split(".").map(Number); if (a<20||(a===20&&b<9)) { console.error("Node >= 20.9 needed, found "+process.versions.node); process.exit(1) }'
+REL="$1"; APP="$2"; NODE_DIR="$3"
+export PATH="$NODE_DIR:$PATH"
+echo "building with node $(command -v node) $(node --version)"
+[[ "$(command -v node)" == "$NODE_DIR/node" ]] || { echo "PATH does not pick the pinned Node"; exit 1; }
 cd "$REL"
 npm ci --no-audit --no-fund
 BUILD_ID_OVERRIDE="$(basename "$REL")" npm run build
