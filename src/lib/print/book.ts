@@ -385,9 +385,9 @@ function drawThanksPage(ctx: PageContext, fm: FrontMatter | null, text: string, 
   pdf.setTextColor(0, 0, 0);
 }
 
-function drawIntroPage(ctx: PageContext, text: string) {
+function drawIntroPage(ctx: PageContext, text: string, lang: BookLang = "en") {
   const { pdf, box, s, look } = ctx;
-  let y = heading(ctx, "INTRODUCTION") + 14 * s;
+  let y = heading(ctx, bookCopy(lang).introduction.toUpperCase()) + 14 * s;
   panel(pdf, { x: box.x - 8, y: y - 10, w: box.w + 16, h: box.y + box.h - y + 4 }, look);
   pdf.setFont(SERIF, "normal");
   pdf.setTextColor(25, 25, 25);
@@ -395,9 +395,9 @@ function drawIntroPage(ctx: PageContext, text: string) {
   pdf.setTextColor(0, 0, 0);
 }
 
-function drawTocPage(ctx: PageContext, entries: { title: string; page: number }[], first: boolean) {
+function drawTocPage(ctx: PageContext, entries: { title: string; page: number }[], first: boolean, lang: BookLang = "en") {
   const { pdf, box, s, look } = ctx;
-  const top = (first ? heading(ctx, "CONTENTS") : box.y) + 14 * s;
+  const top = (first ? heading(ctx, bookCopy(lang).contents) : box.y) + 14 * s;
   panel(pdf, { x: box.x - 8, y: top - 10, w: box.w + 16, h: entries.length * 24 * s + 20 }, look);
   const f = look.font(look.design.fonts.list);
   entries.forEach((e, i) => {
@@ -512,11 +512,11 @@ export function renderBook(opts: RenderBookOptions): RenderedBook {
         break;
       case "toc":
         // The last contents page takes any overflow (only if the user removed a contents page).
-        drawTocPage(ctx, toc.slice(tocIndex * TOC_LINES_PER_PAGE, tocIndex === tocPages - 1 ? undefined : (tocIndex + 1) * TOC_LINES_PER_PAGE), tocIndex === 0);
+        drawTocPage(ctx, toc.slice(tocIndex * TOC_LINES_PER_PAGE, tocIndex === tocPages - 1 ? undefined : (tocIndex + 1) * TOC_LINES_PER_PAGE), tocIndex === 0, lang);
         tocIndex++;
         break;
       case "intro":
-        drawIntroPage(ctx, opts.extras.intro);
+        drawIntroPage(ctx, opts.extras.intro, lang);
         break;
       case "howto":
         c.howTo?.(ctx);

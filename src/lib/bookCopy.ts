@@ -16,6 +16,8 @@ export interface BookCopy {
   notes: string;
   notesToc: string;
   introduction: string;
+  /** Heading of the table-of-contents page. */
+  contents: string;
   thankYouHeading: string;
   thisBookBelongsTo: string;
   name: string;
@@ -72,6 +74,7 @@ const EN: BookCopy = {
   notes: "NOTES",
   notesToc: "Notes",
   introduction: "Introduction",
+  contents: "CONTENTS",
   thankYouHeading: "Thank You!",
   thisBookBelongsTo: "This Book Belongs To",
   name: "Name",
@@ -153,6 +156,7 @@ const ES: BookCopy = {
   notes: "NOTAS",
   notesToc: "Notas",
   introduction: "Introducción",
+  contents: "ÍNDICE",
   thankYouHeading: "¡Gracias!",
   thisBookBelongsTo: "Este libro pertenece a",
   name: "Nombre",

@@ -2,10 +2,30 @@
 
 export const PASTE_FILE_TYPES = ".txt,.csv,.tsv,.md,.docx,text/plain,text/csv";
 
+/**
+ * Text of a file's bytes. UTF-8 first (with or without a byte-order mark); a UTF-16 mark ("Unicode Text"
+ * from Excel); otherwise Windows-1252, which is what Excel's plain "CSV" save writes on Spanish and
+ * other Western European Windows setups. Without the fallback every á, é, ñ turns into "�".
+ */
+export function decodeText(buf: ArrayBuffer): string {
+  const b = new Uint8Array(buf);
+  if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder("utf-16le").decode(b.subarray(2));
+  if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder("utf-16be").decode(b.subarray(2));
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(b).replace(/^\uFEFF/, "");
+  } catch {
+    return new TextDecoder("windows-1252").decode(b);
+  }
+}
+
+export async function readTextFile(file: File): Promise<string> {
+  return decodeText(await file.arrayBuffer());
+}
+
 export async function readPasteFile(file: File): Promise<string> {
   const name = file.name.toLowerCase();
   if (name.endsWith(".docx")) return docxText(await file.arrayBuffer());
-  if (/\.(txt|csv|tsv|md|text)$/.test(name) || file.type.startsWith("text/")) return file.text();
+  if (/\.(txt|csv|tsv|md|text)$/.test(name) || file.type.startsWith("text/")) return readTextFile(file);
   throw new Error("Please use a .txt, .csv or .docx file.");
 }
 

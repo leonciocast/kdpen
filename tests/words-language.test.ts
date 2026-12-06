@@ -628,3 +628,92 @@ describe("AI plan and sudoku front matter follow the book language", () => {
     expect(fm.howTo).toMatch(/fila/);
   });
 });
+
+describe("contents and introduction pages follow the book language", () => {
+  async function pagesOf(lang: "en" | "es") {
+    const WORDS = ["CORAZON", "NINO", "CAFE", "JARDIN"];
+    const g = generatePuzzle(WORDS, 10, ["E", "S", "SE", "NE", "W", "N"], mulberry32(5), [], { lang });
+    const { buildWordSearchBook } = await import("../src/lib/wordsearch/pdf");
+    const { nodeFonts } = await import("../src/lib/print/nodeFonts");
+    const { DEFAULT_FRONT_MATTER } = await import("../src/lib/print/frontMatter");
+    const extras = { belongsTo: false, howTo: false, toc: true, intro: "Bienvenido a este libro.\n\nQue lo disfrutes.", thankYou: false, thankYouText: "", notesPages: 0, padWithNotes: false };
+    const book = buildWordSearchBook([{ title: lang === "es" ? "Pasatiempo 1" : "Puzzle 1", size: 10, grid: g.grid, words: WORDS, placements: g.placements }], { trim: "8.5x11", bleed: false, answersPerPage: 1, frontMatter: { ...DEFAULT_FRONT_MATTER, title: "", subtitle: "", edition: "" }, extras, lang }, nodeFonts());
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(book.pdf.output("arraybuffer").slice(0)) }).promise;
+    const out: string[] = [];
+    for (let i = 1; i <= doc.numPages; i++) out.push((await (await doc.getPage(i)).getTextContent()).items.map((x) => ("str" in x ? x.str : "")).filter((s) => s.trim()).join(" "));
+    return out.join(" \n ");
+  }
+  test("Spanish: ÍNDICE and INTRODUCCIÓN, not CONTENTS or INTRODUCTION", async () => {
+    const all = await pagesOf("es");
+    expect(all).toContain("ÍNDICE");
+    expect(all).toContain("INTRODUCCIÓN");
+    expect(all).not.toMatch(/CONTENTS|INTRODUCTION/);
+  }, 60000);
+  test("English keeps CONTENTS and INTRODUCTION", async () => {
+    const all = await pagesOf("en");
+    expect(all).toContain("CONTENTS");
+    expect(all).toContain("INTRODUCTION");
+    expect(all).not.toMatch(/ÍNDICE|INTRODUCCIÓN/);
+  }, 60000);
+});
+
+describe("imported text files: encodings", () => {
+  const enc = (s: string) => new TextEncoder().encode(s);
+  const latin1 = (s: string) => Uint8Array.from(Array.from(s, (c) => c.charCodeAt(0)));
+  const utf16 = (s: string, bom: [number, number]) => {
+    const out = new Uint8Array(2 + s.length * 2);
+    out.set(bom);
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      if (bom[0] === 0xff) { out[2 + i * 2] = c & 255; out[3 + i * 2] = c >> 8; } else { out[2 + i * 2] = c >> 8; out[3 + i * 2] = c & 255; }
+    }
+    return out;
+  };
+  const text = "Palabra;Tema\nLIMÓN;Frutas\nNIÑO;Con eñe\nPINGÜINO;Aves\n";
+  test("UTF-8, with and without a byte-order mark", async () => {
+    const { decodeText } = await import("../src/lib/paste/files");
+    expect(decodeText(enc(text).buffer as ArrayBuffer)).toBe(text);
+    expect(decodeText(new Uint8Array([0xef, 0xbb, 0xbf, ...enc(text)]).buffer as ArrayBuffer)).toBe(text);
+  });
+  test("Windows-1252 (Excel's plain CSV on Spanish Windows) keeps every accent and ñ", async () => {
+    const { decodeText } = await import("../src/lib/paste/files");
+    const bytes = latin1(text);
+    expect(bytes.length).toBe(text.length); // really one byte per letter, so not valid UTF-8
+    expect(decodeText(bytes.buffer as ArrayBuffer)).toBe(text);
+    expect(decodeText(bytes.buffer as ArrayBuffer)).not.toContain("\uFFFD");
+  });
+  test("UTF-16 (Excel's 'Unicode Text'), little and big endian", async () => {
+    const { decodeText } = await import("../src/lib/paste/files");
+    expect(decodeText(utf16(text, [0xff, 0xfe]).buffer as ArrayBuffer)).toBe(text);
+    expect(decodeText(utf16(text, [0xfe, 0xff]).buffer as ArrayBuffer)).toBe(text);
+  });
+  test("a pasted .txt or .csv file reads through the same decoder", async () => {
+    const { readPasteFile } = await import("../src/lib/paste/files");
+    const f = new File([latin1("Frutas\nLIMÓN\nSANDÍA\n")], "frutas.txt", { type: "text/plain" });
+    expect(await readPasteFile(f)).toBe("Frutas\nLIMÓN\nSANDÍA\n");
+  });
+});
+
+describe("Spanish words and clues are not caught by short English fragments", () => {
+  const EVERYDAY = "dos diez dieciséis segundo sexto bonito todos nadie ninguno algún tarde tardar diente dientes bombero bombilla bombón negro negros retardo abogado abogada laguna pendiente gafas página título cumpleaños vagón análisis".split(" ");
+  test("everyday Spanish passes as a word", () => {
+    expect(EVERYDAY.filter((w) => wordIsBlocked(w, "es"))).toEqual([]);
+  });
+  test("clues full of everyday Spanish pass", () => {
+    for (const clue of ["Ave del hielo blanco y negro", "Lo que cuentan todos por la tarde", "Hueso que se ve al sonreír: el diente", "Nadie lo ve, pero todos lo sienten", "El que apaga el fuego: el bombero", "Ordinal después del quinto: sexto", "Un minuto tiene sesenta de estos: segundos"]) {
+      expect(clueOk(clue, "es"), clue).toBe(true);
+      expect(phraseIsBlocked(clue, "es"), clue).toBe(false);
+    }
+  });
+  test("Spanish profanity and whole English profanity words are still blocked in a Spanish book", () => {
+    for (const w of ["puta", "mierda", "coño", "carajo", "polla", "culo", "joder", "cabrón", "gilipollas", "maricón", "idiota", "estúpido", "fuck", "shit", "bitch"]) expect(wordIsBlocked(w, "es"), w).toBe(true);
+  });
+  test("English is unchanged", () => {
+    for (const w of ["dos", "diente", "negro", "die", "bomb"]) expect(wordIsBlocked(w, "en"), w).toBe(true);
+  });
+  test("the grid scan stays strict for Spanish: filler may not spell a short English token", () => {
+    const grid = [["D", "I", "E"], ["X", "X", "X"], ["X", "X", "X"]];
+    expect(scanGrid(grid, [], "break", "es").length).toBeGreaterThan(0);
+  });
+});
