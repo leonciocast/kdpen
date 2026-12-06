@@ -82,6 +82,15 @@ describe("calm flow: select, then Continue", () => {
     g = apply(g, nextPatch(g, ctx()));
     expect(g).toMatchObject({ step: 3, sub: 0 });
   });
+  test("typing a theme on a category's themes keeps that view; Back to the categories drops the category", () => {
+    let g = at({ step: 2, sub: 1, cat: "Hobbies" });
+    g = apply(g, { theme: "Garden birds", from: "own" }); // what the field sends while on the themes view
+    expect(viewOf(g, ctx()).themes).toBe(true);
+    expect(canContinueFrom(g, ctx())).toBe(true);
+    expect(apply(g, nextPatch(g, ctx()))).toMatchObject({ step: 3, sub: 0 });
+    g = apply(g, backPatch(g, ctx()) as Partial<GuidedState>);
+    expect(g).toMatchObject({ step: 2, sub: 0, cat: null, theme: "Garden birds", from: "own" });
+  });
   test("reader then tone are two views of step 3, then step 4", () => {
     let g = at({ step: 3, audienceSet: true, audience: "seniors" });
     g = apply(g, nextPatch(g, ctx()));

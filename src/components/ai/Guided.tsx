@@ -139,8 +139,7 @@ export interface FlowCtx {
 export function viewOf(g: GuidedState, ctx: FlowCtx): { kind: StepKind; themes: boolean } {
   const kind = ctx.steps[Math.min(g.step, ctx.steps.length) - 1];
   const catOk = g.cat !== null && (g.cat !== TRENDING_CAT || ctx.trending > 0);
-  const ownChosen = g.from === "own" && themeChosen(g);
-  return { kind, themes: kind === "theme" && g.sub === 1 && catOk && !ownChosen };
+  return { kind, themes: kind === "theme" && g.sub === 1 && catOk };
 }
 /** Continue stays off until something is chosen on the current view. */
 export function canContinueFrom(g: GuidedState, ctx: FlowCtx): boolean {
@@ -166,7 +165,7 @@ export function backPatch(g: GuidedState, ctx: FlowCtx): Partial<GuidedState> | 
   const { kind, themes } = viewOf(g, ctx);
   const at = (k: StepKind) => ctx.steps.indexOf(k) + 1;
   if (g.step === 1) return "out";
-  if (kind === "theme") return themes ? { sub: 0 } : { step: (g.step - 1) as GuidedState["step"], sub: 0 };
+  if (kind === "theme") return themes ? { sub: 0, ...(g.from === "own" ? { cat: null } : {}) } : { step: (g.step - 1) as GuidedState["step"], sub: 0 };
   if (kind === "reader") return g.sub === 1 ? { sub: 0 } : { step: at("theme") as GuidedState["step"], sub: themeSub(g) };
   if (kind === "write") return { step: at("reader") as GuidedState["step"], sub: 1 };
   return { step: (g.step - 1) as GuidedState["step"], sub: 0 };
@@ -221,7 +220,7 @@ export function GuidedPrompt({ tool, name, g, set, writes, mix, mixSummary, onCh
           ) : null}
         </div>
         {cur === "lang" && wordsLang && <StepLanguage lang={wordsLang} step={g.step} total={total} tool={tool} />}
-        {cur === "theme" && <StepTheme tool={tool} g={g} set={set} step={g.step} total={total} opp={opp} trending={trending} themesView={themesView} lang={wordsLang?.value ?? "en"} onAll={() => to(g.step, 0)} />}
+        {cur === "theme" && <StepTheme tool={tool} g={g} set={set} step={g.step} total={total} opp={opp} trending={trending} themesView={themesView} lang={wordsLang?.value ?? "en"} onAll={back} />}
         {cur === "reader" && <StepReader g={g} set={set} step={g.step} total={total} />}
         {cur === "write" && <StepWrite writes={writes} mix={mix} mixSummary={mixSummary} onChangeMix={onChangeMix} usage={usage} step={g.step} total={total} />}
         <div className="ai-g-actions">
@@ -377,7 +376,7 @@ const OWN_HELP: Record<OppTool, string> = {
 function StepTheme({ tool, g, set, step, total, opp, trending, themesView, lang, onAll }: { tool: OppTool; g: GuidedState; set: (p: Partial<GuidedState>) => void; step: number; total: number; opp: Opportunities | null; trending: TrendingChip[]; themesView: boolean; lang: WordsLang; onAll: () => void }) {
   const updated = opp?.source === "amazon" ? shortDay(opp.updated) : null;
   const [ownAsked, setOwnAsked] = useState(false);
-  const own = <TypeYourOwnBox tool={tool} g={g} set={set} asked={ownAsked} setAsked={setOwnAsked} opp={opp} />;
+  const own = <TypeYourOwnBox tool={tool} g={g} set={set} keepCat={themesView} asked={ownAsked} setAsked={setOwnAsked} opp={opp} />;
   if (themesView) {
     const isTrending = g.cat === TRENDING_CAT;
     const group = IDEAS.find((x) => x.title === g.cat);
@@ -443,7 +442,7 @@ function StepTheme({ tool, g, set, step, total, opp, trending, themesView, lang,
 }
 
 /** Calm/TypeYourOwn plus its quiet theme advice. Choosing a category closes the field and clears what was typed. */
-function TypeYourOwnBox({ tool, g, set, asked, setAsked, opp }: { tool: OppTool; g: GuidedState; set: (p: Partial<GuidedState>) => void; asked: boolean; setAsked: (v: boolean) => void; opp: Opportunities | null }) {
+function TypeYourOwnBox({ tool, g, set, keepCat, asked, setAsked, opp }: { tool: OppTool; g: GuidedState; set: (p: Partial<GuidedState>) => void; keepCat: boolean; asked: boolean; setAsked: (v: boolean) => void; opp: Opportunities | null }) {
   const open = g.from === "own" || asked;
   const field = useRef<HTMLInputElement>(null);
   const justOpened = useRef(false);
@@ -454,6 +453,8 @@ function TypeYourOwnBox({ tool, g, set, asked, setAsked, opp }: { tool: OppTool;
     }
   });
   const own = g.from === "own" ? g.theme : "";
+  // Typing on a category's themes keeps that view (and the field) in place; on the categories view it clears the category.
+  const typed = (theme: string): Partial<GuidedState> => ({ theme, from: "own", ...(keepCat ? {} : { cat: null }) });
   if (!open)
     return (
       <p className="ai-g-own-link">
@@ -483,14 +484,14 @@ function TypeYourOwnBox({ tool, g, set, asked, setAsked, opp }: { tool: OppTool;
         className="ai-g-input"
         maxLength={60}
         value={own}
-        onChange={(e) => set(e.target.value.trim() ? { theme: e.target.value, from: "own", cat: null } : { theme: "", from: null })}
+        onChange={(e) => set(e.target.value.trim() ? typed(e.target.value) : { theme: "", from: null })}
         data-testid="ai-theme-input"
         aria-describedby="ai-theme-help"
       />
       <p className="ai-g-help" id="ai-theme-help">
         {OWN_HELP[tool]}
       </p>
-      {opp?.check && g.from === "own" && <ThemeCheckLine tool={tool} theme={own} onTry={(t) => set({ theme: t, from: "own", cat: null })} />}
+      {opp?.check && g.from === "own" && <ThemeCheckLine tool={tool} theme={own} onTry={(t) => set(typed(t))} />}
     </div>
   );
 }
