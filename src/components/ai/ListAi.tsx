@@ -28,6 +28,8 @@ const COPY = {
   "word-search": {
     name: "Word search",
     wordsLabel: "Word list for each puzzle",
+    wordsHelp: "One list per puzzle, in your book language",
+    unitOne: "puzzle",
     levelLabel: "Difficulty",
     countLabel: "Number of puzzles",
     countUnit: "puzzles",
@@ -45,6 +47,8 @@ const COPY = {
   crossword: {
     name: "Crossword",
     wordsLabel: "Words and clues for each puzzle",
+    wordsHelp: "A clue for every word, in your book language",
+    unitOne: "crossword",
     levelLabel: "Clue difficulty",
     countLabel: "Number of crosswords",
     countUnit: "crosswords",
@@ -103,7 +107,7 @@ export function useListAi({ tool, flow, wordsPerPuzzle, maxLetters, keep, level:
   const set = (p: Partial<GuidedState>) => setG((x) => ({ ...x, ...p }));
   const theme = g.theme;
   const audience = g.audience;
-  const extra = { ...(g.reader.trim() ? { reader: g.reader.trim() } : {}), tone: g.tone };
+  const extra = { tone: g.tone };
   const [ownLevel, setOwnLevel] = useState<Level>(t.defaultLevel);
   const level = makerLevel ?? ownLevel;
   const setLevel = (l: Level) => {
@@ -255,11 +259,12 @@ export function useListAi({ tool, flow, wordsPerPuzzle, maxLetters, keep, level:
                   onBackOut={() => flow.setSub("how")}
                   wordsLang={{ value: lang, explicit: words_.explicit, set: words_.setLang }}
                   writes={[
-                    { key: "words", label: t.wordsLabel, checked: true, locked: true, onChange: () => undefined },
-                    { key: "themes", label: "A theme for each puzzle", checked: want.themes, onChange: (v) => setWant((w) => ({ ...w, themes: v })) },
-                    { key: "title", label: "Book title", checked: want.title, onChange: (v) => setWant((w) => ({ ...w, title: v })) },
-                    { key: "intro", label: "Intro (welcome note)", checked: want.intro, onChange: (v) => setWant((w) => ({ ...w, intro: v })) },
+                    { key: "words", label: t.wordsLabel, description: t.wordsHelp, checked: true, locked: true, onChange: () => undefined },
+                    { key: "themes", label: "A theme for each puzzle", description: "A short title at the top of each page", checked: want.themes, onChange: (v) => setWant((w) => ({ ...w, themes: v })) },
+                    { key: "title", label: "Book title", description: "A title idea you can edit", checked: want.title, onChange: (v) => setWant((w) => ({ ...w, title: v })) },
+                    { key: "intro", label: "Intro (welcome note)", description: "A short note for the first page", checked: want.intro, onChange: (v) => setWant((w) => ({ ...w, intro: v })) },
                   ]}
+                  mixSummary={`${LEVELS.find((l) => l.value === level)?.label ?? level} · ${plural(count, t.unitOne)}`}
                   mix={
                     <>
                       <div className="ai-g-mix-controls">

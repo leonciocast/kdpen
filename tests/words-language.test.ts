@@ -12,7 +12,7 @@ import { CrosswordWordsRequest, PlanRequest, SudokuFrontMatterRequest, WordLists
 import { mockModels } from "../src/lib/ai/books/mock";
 import { Spend } from "../src/lib/ai/books/router";
 import { tidyWsWord } from "../src/components/ai/ListAi";
-import { guidedSteps, initialGuided, ACCENT_TIP } from "../src/components/ai/Guided";
+import { guidedSteps, initialGuided, ACCENT_TIP, accentTip } from "../src/components/ai/Guided";
 
 describe("words language helpers", () => {
   test("default is English and unknown values fall back to it", () => {
@@ -342,7 +342,8 @@ describe("guided flow: four steps for word search, crossword and sudoku", () => 
     expect(initialGuided("kids").step).toBe(1);
   });
   test("the accent tip reads as designed", () => {
-    expect(ACCENT_TIP).toBe("In the letter grids, accents are left off and Ñ stays: corazón → CORAZON, niño → NIÑO. Titles, clues and word lists keep the accents.");
+    expect(ACCENT_TIP).toBe("Word search grids leave accents off and keep Ñ (corazón → CORAZON, niño → NIÑO). Word lists and clues keep the accents.");
+    expect(accentTip("crossword")).toBe("Crossword grids leave accents off and keep Ñ (corazón → CORAZON, niño → NIÑO). Word lists and clues keep the accents.");
   });
 });
 
@@ -461,21 +462,22 @@ describe("book language store and controls", () => {
     expect(html.indexOf("English")).toBeLessThan(html.indexOf("Spanish"));
   });
 
-  const base = { tool: "word-search" as const, name: "Word search", set: () => {}, writes: [], mix: null, usage: null, canCreate: false, onCreate: () => {}, onBackOut: () => {} };
+  const base = { tool: "word-search" as const, name: "Word search", set: () => {}, writes: [], mix: null, mixSummary: "Medium · 10 puzzles", usage: null, canCreate: false, onCreate: () => {}, onBackOut: () => {} };
   test("guided step 1: Book language, 1 of 4, nothing chosen disables Continue", async () => {
     const React = await import("react");
     const { renderToStaticMarkup } = await import("react-dom/server");
     const { GuidedPrompt } = await import("../src/components/ai/Guided");
     const html = renderToStaticMarkup(React.createElement(GuidedPrompt, { ...base, g: { ...initialGuided("kids"), step: 1 }, wordsLang: { value: "en", explicit: false, set: () => {} } }));
-    expect(html).toContain("Four short questions. Nothing goes into your book until you check it.");
-    expect(html).toContain("Book language");
-    expect(html).toContain("1 of 4");
-    expect(html).toContain("Pick the language for everything printed in the book. Buttons and labels in this tool stay in English.");
-    expect(html).toContain("The book — titles, instructions, headings and word lists — is written in English.");
-    expect(html).toContain("The book — titles, instructions, headings and word lists — is written in Spanish.");
-    expect(html).toContain("Everything printed in the book follows this language.");
+    expect(html).toContain("Which language is your book in?");
+    expect(html).toContain("Step 1 of 4 · Book language");
+    expect(html).toContain("The whole book is printed in this language: words, clues, instructions and headings. The Booktol app stays in English.");
+    expect(html).toContain("Everything in the book is printed in English.");
+    expect(html).toContain("Everything in the book is printed in Spanish, clues included.");
     expect(html).not.toContain("ai-words-accent-tip");
+    expect(html).not.toContain("Plan your word search book");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*data-testid="ai-g-continue"/);
+    expect(html).toMatch(/aria-checked="false"[^>]*data-testid="ai-words-en"/);
+    expect(html).toMatch(/aria-checked="false"[^>]*data-testid="ai-words-es"/);
     expect(html).toContain("has-lang");
   });
   test("guided step 1 with Spanish chosen: card selected, accent tip, Continue on", async () => {
@@ -484,7 +486,8 @@ describe("book language store and controls", () => {
     const { GuidedPrompt } = await import("../src/components/ai/Guided");
     const html = renderToStaticMarkup(React.createElement(GuidedPrompt, { ...base, g: { ...initialGuided("kids"), step: 1 }, wordsLang: { value: "es", explicit: true, set: () => {} } }));
     expect(html).toMatch(/aria-checked="true"[^>]*data-testid="ai-words-es"/);
-    expect(html).toContain(ACCENT_TIP.replace(/→/g, "→"));
+    expect(html).toContain("leave accents off and keep Ñ");
+    expect(html).toContain("corazón → CORAZON, niño → NIÑO");
     expect(html).not.toMatch(/disabled=""[^>]*data-testid="ai-g-continue"/);
   });
   test("steps 2–4 count of 4 and show the Book language · Spanish summary with Edit; theme chip says Trending now", async () => {
@@ -493,18 +496,18 @@ describe("book language store and controls", () => {
     const { GuidedPrompt } = await import("../src/components/ai/Guided");
     const lang = { value: "es" as const, explicit: true, set: () => {} };
     const s2 = renderToStaticMarkup(React.createElement(GuidedPrompt, { ...base, g: { ...initialGuided("kids"), step: 2 }, wordsLang: lang }));
-    expect(s2).toContain("2 of 4");
+    expect(s2).toContain("Step 2 of 4 · Theme");
     expect(s2).toContain("ai-summary-words");
     expect(s2).toMatch(/Book language<\/span>.*Spanish<\/span>/s);
     expect(s2).toContain("Choose a theme");
-    expect(s2).toContain("Trending now");
+    expect(s2).toContain("Start with a category.");
     expect(s2).not.toContain("Trending on Amazon");
     const s3 = renderToStaticMarkup(React.createElement(GuidedPrompt, { ...base, g: { ...initialGuided("kids"), step: 3, theme: "Ocean", from: "idea" as const }, wordsLang: lang }));
-    expect(s3).toContain("3 of 4");
+    expect(s3).toContain("Step 3 of 4 · Reader");
     expect(s3).toContain("Who is it for?");
     expect(s3).toContain("ai-summary-theme");
     const s4 = renderToStaticMarkup(React.createElement(GuidedPrompt, { ...base, g: { ...initialGuided("kids"), step: 4, theme: "Ocean", from: "idea" as const }, wordsLang: lang }));
-    expect(s4).toContain("4 of 4");
+    expect(s4).toContain("Step 4 of 4 · What to write");
     expect(s4).toContain("What should Booktol write?");
   });
   test("crossword guided step 1 says the whole book, including clues, follows the language", async () => {
@@ -512,20 +515,19 @@ describe("book language store and controls", () => {
     const { renderToStaticMarkup } = await import("react-dom/server");
     const { GuidedPrompt } = await import("../src/components/ai/Guided");
     const html = renderToStaticMarkup(React.createElement(GuidedPrompt, { ...base, tool: "crossword" as const, name: "Crossword", g: { ...initialGuided("kids"), step: 1 }, wordsLang: { value: "es", explicit: true, set: () => {} } }));
-    expect(html).toContain("The book — titles, instructions, headings, clues and answers — is written in Spanish.");
-    expect(html).toContain("Horizontales and Verticales");
-    expect(html).not.toContain("clues stay in English");
-    expect(html).not.toContain("Across/Down labels stay in English");
+    expect(html).toContain("Everything in the book is printed in Spanish, clues included.");
+    expect(html).toContain("The whole book is printed in this language: words, clues, instructions and headings.");
+    expect(html).toContain("Crossword grids leave accents off and keep Ñ");
   });
   test("sudoku guided flow is four steps and translates book text, not the numbers", async () => {
     const React = await import("react");
     const { renderToStaticMarkup } = await import("react-dom/server");
     const { GuidedPrompt } = await import("../src/components/ai/Guided");
     const s1 = renderToStaticMarkup(React.createElement(GuidedPrompt, { ...base, tool: "sudoku" as const, name: "Sudoku", g: initialGuided("kids"), wordsLang: { value: "es", explicit: true, set: () => {} } }));
-    expect(s1).toContain("Four short questions.");
-    expect(s1).toContain("1 of 4");
-    expect(s1).toContain("Book language");
-    expect(s1).toContain("Titles, instructions and headings are written in Spanish. The puzzles stay numbers.");
+    expect(s1).toContain("Step 1 of 4 · Book language");
+    expect(s1).toContain("Which language is your book in?");
+    expect(s1).toContain("Sudoku grids stay numbers. The title, instructions and headings are printed in this language.");
+    expect(s1).toContain("Title, instructions and headings are printed in Spanish.");
     expect(s1).toContain("has-lang");
     expect(s1).not.toContain("ai-words-accent-tip");
   });

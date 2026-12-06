@@ -6,6 +6,7 @@
 import { chromium } from "playwright";
 import { signIn } from "./lib/e2e-signin.mjs";
 import fs from "node:fs";
+import { cont, listedTheme, pickReader, typeTheme } from "./lib/calm-flow.mjs";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3010";
 const OUT = process.env.OUT ?? "review/words-language";
@@ -55,8 +56,8 @@ for (const w of [1440, 390]) {
     await page.click('[data-testid="choose-ai"]');
     await page.waitForSelector('[data-testid="ai-guided"]');
     const text = await page.textContent('[data-testid="ai-guided"]');
-    if (!text.includes("Four short questions")) fail(`${w}: lead is not Four short questions`);
-    if (!text.includes("Book language")) fail(`${w}: guided step is not titled Book language`);
+    if (!text.includes("Which language is your book in?")) fail(`${w}: step 1 is not "Which language is your book in?"`);
+    if (!/Step 1 of 4 · Book language/.test(text)) fail(`${w}: progress does not say Step 1 of 4 · Book language`);
     if (!(await page.$eval('[data-testid="ai-g-continue"]', (b) => b.disabled))) fail(`${w}: Continue should be off with nothing chosen`);
     if (await page.$('[data-testid="ai-words-accent-tip"]')) fail(`${w}: accent tip shown with nothing chosen`);
     await shot(page, `guided-step1-nothing-chosen-${w}`);
@@ -64,30 +65,28 @@ for (const w of [1440, 390]) {
     if ((await checked(page, "ai-words-es")) !== "true") fail(`${w}: Spanish card not selected`);
     await page.waitForSelector('[data-testid="ai-words-accent-tip"]');
     await shot(page, `guided-step1-spanish-${w}`);
-    await page.click('[data-testid="ai-g-continue"]');
+    await cont(page);
     await page.waitForSelector('[data-testid="ai-summary-words"]');
-    await page.waitForSelector('[data-testid="ai-trending-row"], [data-testid="ai-trending-fallback"]');
+    await page.waitForSelector('[data-testid="ai-category"]');
     const s2 = await page.textContent('[data-testid="ai-guided"]');
-    if (!/2 of 4/.test(s2) || !/Book language\s*·\s*Spanish/.test(s2) || !s2.includes("Trending now")) fail(`${w}: step 2 copy ${s2.slice(0, 160)}`);
+    if (!/Step 2 of 4 · Theme/.test(s2) || !/Book language\s*Spanish/.test(s2) || !s2.includes("Choose a theme")) fail(`${w}: step 2 copy ${s2.slice(0, 160)}`);
     await shot(page, `guided-step2-theme-${w}`);
-    await page.click('[data-testid="ai-idea"] >> nth=0').catch(async () => {
-      await page.click('[data-testid="ai-more-toggle"]');
-      await page.click('[data-testid="ai-idea"] >> nth=0');
-    });
-    await page.click('[data-testid="ai-g-continue"]');
+    await listedTheme(page, "Animals & nature", 0);
     await page.waitForSelector('[data-testid="ai-reader-kids"]');
     await shot(page, `guided-step3-reader-${w}`);
-    await page.click('[data-testid="ai-g-continue"]');
+    await pickReader(page, "kids", "warm");
     await page.waitForSelector('[data-testid="ai-create"]');
     await shot(page, `guided-step4-write-${w}`);
     // Edit on the words summary goes back to step 1, still Spanish.
     await page.click('[data-testid="ai-summary-words"] button');
     await page.waitForSelector('[data-testid="ai-words-es"]');
     if ((await checked(page, "ai-words-es")) !== "true") fail(`${w}: Edit lost the Spanish choice`);
-    // Create with AI (mock) in Spanish: the check screen lists Spanish words with accents.
-    await page.click('[data-testid="ai-g-continue"]');
-    await page.waitForSelector('[data-testid="ai-g-continue"]');
-    for (let i = 0; i < 2; i++) await page.click('[data-testid="ai-g-continue"]');
+    // Walk forward again (every choice is kept), then Create with AI (mock) in Spanish: the check screen lists Spanish words with accents.
+    await cont(page);
+    await cont(page);
+    await cont(page);
+    await cont(page);
+    await cont(page);
     await page.click('[data-testid="ai-create"]');
     await page.waitForSelector('[data-testid="ai-continue"]', { timeout: 60000 });
     const body = await page.textContent("body");
@@ -154,12 +153,9 @@ for (const w of [1440, 390]) {
     await page.click('[data-testid="choose-ai"]');
     await page.waitForSelector('[data-testid="ai-guided"]');
     if ((await checked(page, "ai-words-es")) !== "true") fail(`${w}: crossword guided step is not in sync with the toggle`);
-    await page.click('[data-testid="ai-g-continue"]');
-    await page.waitForSelector('[data-testid="ai-trending-row"], [data-testid="ai-trending-fallback"]');
-    await page.click('[data-testid="ai-theme-input"]');
-    await page.fill('[data-testid="ai-theme-input"]', "Autumn garden");
-    await page.click('[data-testid="ai-g-continue"]');
-    await page.click('[data-testid="ai-g-continue"]');
+    await cont(page);
+    await typeTheme(page, "Autumn garden");
+    await pickReader(page, "adults", "playful");
     await page.click('[data-testid="ai-create"]');
     await page.waitForSelector('[data-testid="ai-continue"]', { timeout: 60000 });
     const cwBody = await page.textContent("body");
@@ -185,9 +181,9 @@ for (const w of [1440, 390]) {
       await page.click('[data-testid="choose-ai"]');
       await page.waitForSelector('[data-testid="ai-guided"]');
       const t = await page.textContent('[data-testid="ai-guided"]');
-      if (!t.includes("Book language") || !/1 of 4/.test(t)) fail(`${w}: sudoku guided is not the 4-step Book language flow`);
+      if (!t.includes("Which language is your book in?") || !/Step 1 of 4/.test(t)) fail(`${w}: sudoku guided is not the 4-step Book language flow`);
       if ((await checked(page, "ai-words-es")) !== "true") fail(`${w}: sudoku guided step is not in sync with the toggle`);
-      if (!t.includes("The puzzles stay numbers")) fail(`${w}: sudoku cards should say the puzzles stay numbers`);
+      if (!t.includes("Sudoku grids stay numbers")) fail(`${w}: sudoku step 1 should say the grids stay numbers`);
       await shot(page, `guided-sudoku-spanish-${w}`);
     } else fail(`${w}: sudoku Create with AI is missing`);
     await ctx.close();

@@ -5,13 +5,11 @@
 import { chromium } from "playwright";
 import { signIn } from "./lib/e2e-signin.mjs";
 import fs from "node:fs";
+import { walkGuided } from "./lib/calm-flow.mjs";
 
-/** Guided prompt (Figma 417-10447): type a theme, then Continue through Reader to "What should Booktol write?". */
+/** Guided prompt (Calm creation flow v1): Book language, type a theme, Reader, Tone, then "What should Booktol write?". */
 async function guided(page, theme) {
-  await page.fill("#ai-theme", theme);
-  await page.click('[data-testid="ai-g-continue"]');
-  await page.click('[data-testid="ai-g-continue"]');
-  await page.waitForSelector('[data-testid="ai-create"]');
+  await walkGuided(page, { theme });
 }
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const OUT = process.env.OUT ?? "review/ai";
@@ -85,8 +83,9 @@ async function listTool(w, tool) {
   await page.goto(BASE + path);
   await page.waitForSelector('[data-testid="choose-ai"]');
   await page.click('[data-testid="choose-ai"]');
-  await page.waitForSelector("#ai-theme");
+  await page.waitForSelector('[data-testid="ai-guided"]');
   await guided(page, "Ocean animals for kids");
+  await page.click('[data-testid="ai-mix-change"]');
   await page.fill("#ai-count", "2");
   await page.evaluate(() => document.activeElement?.blur());
   await shot(page, `${tag}-2-prompt`);
@@ -167,7 +166,7 @@ async function sudoku(w) {
   await page.waitForSelector('[data-question="counts"]');
   await page.click('[data-testid="wizard-back"]');
   await page.click('[data-testid="choose-ai"]');
-  await page.waitForSelector("#ai-theme");
+  await page.waitForSelector('[data-testid="ai-guided"]');
   await guided(page, "Calm puzzles for travel");
   await page.evaluate(() => document.activeElement?.blur());
   await shot(page, `${tag}-2-prompt`);
