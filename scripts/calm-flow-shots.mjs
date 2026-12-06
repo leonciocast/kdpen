@@ -102,7 +102,14 @@ for (const w of [1440, 390]) {
     await page.click(tid("ai-own-open"));
     await page.keyboard.type("Garden birds");
     if (!(await page.$(tid("ai-idea"))) || (await page.$eval(tid("ai-theme-input"), (e) => document.activeElement === e && e.value)) !== "Garden birds") fail(`s2b-${w}: typing a theme left the themes view or lost focus`);
-    await page.fill(tid("ai-theme-input"), "");
+    // Continue takes the typed theme; going back lands on the categories with none selected and the text still there.
+    await cont(page);
+    await page.waitForSelector(tid("ai-reader-kids"));
+    await page.click(`${tid("ai-summary-theme")} button`);
+    await page.waitForSelector(tid("ai-category"));
+    if ((await page.$$(`${tid("ai-category")}[aria-checked="true"]`)).length || (await page.inputValue(tid("ai-theme-input"))) !== "Garden birds") fail(`s2-${w}: typed theme and a selected category side by side`);
+    await page.click(`${tid("ai-category")}:has-text("Animals & nature")`);
+    await cont(page);
     await page.click(`${tid("ai-idea")} >> nth=0`);
     await cont(page);
     await page.waitForSelector(tid("ai-reader-kids"));

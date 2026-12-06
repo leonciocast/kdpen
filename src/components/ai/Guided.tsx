@@ -171,7 +171,7 @@ export function backPatch(g: GuidedState, ctx: FlowCtx): Partial<GuidedState> | 
   return { step: (g.step - 1) as GuidedState["step"], sub: 0 };
 }
 
-export function GuidedPrompt({ tool, name, g, set, writes, mix, mixSummary, onChangeMix, usage, canCreate, onCreate, onBackOut, wordsLang }: Props) {
+export function GuidedPrompt({ tool, name, g, set: setRaw, writes, mix, mixSummary, onChangeMix, usage, canCreate, onCreate, onBackOut, wordsLang }: Props) {
   useEffect(() => {
     document.body.classList.add("ai-guided-on");
     return () => document.body.classList.remove("ai-guided-on");
@@ -192,6 +192,12 @@ export function GuidedPrompt({ tool, name, g, set, writes, mix, mixSummary, onCh
   }, [g.step, g.sub]);
   const steps = guidedSteps(!!wordsLang);
   const total = steps.length;
+  // A typed theme keeps its category only while a category's themes are on screen; any other view drops it, so the two never sit side by side.
+  const set = (p: Partial<GuidedState>) => {
+    const n = { ...g, ...p };
+    const onThemes = steps[n.step - 1] === "theme" && n.sub === 1;
+    setRaw(n.from === "own" && n.cat !== null && !onThemes ? { ...p, cat: null } : p);
+  };
   const ctx: FlowCtx = { steps, langChosen: !!wordsLang?.explicit, trending: trending.length };
   const { kind: cur, themes: themesView } = viewOf(g, ctx);
   const at = (k: StepKind) => steps.indexOf(k) + 1;
