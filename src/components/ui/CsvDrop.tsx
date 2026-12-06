@@ -3,6 +3,7 @@ import Papa from "papaparse";
 import React, { useId, useRef, useState } from "react";
 import { BsFiletypeCsv } from "react-icons/bs";
 import { toast } from "react-toastify";
+import { readTextFile } from "@/lib/paste/files";
 
 /** Click or drag-and-drop CSV picker. Calls onRows with the parsed rows. */
 export default function CsvDrop({ onRows, label, hint }: { onRows: (rows: string[][]) => void; label: string; hint: string }) {
@@ -16,11 +17,11 @@ export default function CsvDrop({ onRows, label, hint }: { onRows: (rows: string
       toast.error("That file isn't a CSV. Please choose a .csv file.");
       return;
     }
-    Papa.parse<string[]>(file, {
-      skipEmptyLines: true,
-      complete: (res) => onRows(res.data as string[][]),
-      error: () => toast.error("We couldn't read that file. Please check it's a valid CSV."),
-    });
+    // Read the bytes ourselves: Excel's plain "CSV" is Windows-1252 on Spanish setups, and the browser's own
+    // reader would only try UTF-8 and turn every accent into "�".
+    readTextFile(file)
+      .then((text) => onRows(Papa.parse<string[]>(text, { skipEmptyLines: true }).data as string[][]))
+      .catch(() => toast.error("We couldn't read that file. Please check it's a valid CSV."));
     if (ref.current) ref.current.value = "";
   };
 

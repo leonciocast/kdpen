@@ -1,6 +1,7 @@
 /**
- * Words language: the language of the puzzle words and grid answers only (English or Spanish).
- * Everything else in a book (instructions, headings, clues, titles, themes) stays English.
+ * Book language (English or Spanish): the words and grid answers, and everything printed in the book
+ * (headings, instructions, clues, titles, themes). The app UI around the book stays English. The fixed
+ * strings live in bookCopy.ts.
  *
  * One pipeline for typed, pasted and AI words:
  *  - display form: what the word list shows. Uppercase; Spanish keeps its accents (CORAZÓN, NIÑO, PINGÜINO).

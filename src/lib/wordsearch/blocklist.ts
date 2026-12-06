@@ -40,6 +40,15 @@ const ES_LISTS: Lists = {
   maxLen: Math.max(...BLOCKED_TOKEN_LENGTHS, ...BLOCKED_TOKEN_LENGTHS_ES),
   stems: [...INNOCENT_STEMS, ...INNOCENT_STEMS_ES],
 };
+/** The Spanish list alone (without the English one), with the same excusing stems. */
+const ES_ONLY_LISTS: Lists = {
+  hashes: new Set(BLOCKED_TOKEN_HASHES_ES),
+  lengths: new Set(BLOCKED_TOKEN_LENGTHS_ES),
+  maxLen: Math.max(...BLOCKED_TOKEN_LENGTHS_ES),
+  stems: [...INNOCENT_STEMS, ...INNOCENT_STEMS_ES],
+};
+/** The English list read inside Spanish text: its stems are the Spanish ones too (so NEGRO the colour, BOMBEA the verb, pass). */
+const EN_IN_ES_LISTS: Lists = { ...EN_LISTS, stems: [...INNOCENT_STEMS, ...INNOCENT_STEMS_ES] };
 const listsFor = (lang: WordsLang): Lists => (lang === "es" ? ES_LISTS : EN_LISTS);
 
 /** FNV-1a with the length mixed in (must match scripts/blocklist-hashes.mjs). */
@@ -52,7 +61,11 @@ export function tokenHash(s: string): number {
 
 /** Blocked tokens inside one reading of letters: [start, end) spans, innocent stems excused. */
 export function blockedSpans(text: string, lang: WordsLang = "en"): [number, number][] {
-  const { hashes: HASHES, lengths: LENGTHS, maxLen: MAX_LEN } = listsFor(lang);
+  return spansIn(text, listsFor(lang));
+}
+
+function spansIn(text: string, lists: Lists): [number, number][] {
+  const { hashes: HASHES, lengths: LENGTHS, maxLen: MAX_LEN } = lists;
   const out: [number, number][] = [];
   for (let i = 0; i < text.length; i++) {
     let h = 0x811c9dc5;
@@ -62,7 +75,7 @@ export function blockedSpans(text: string, lang: WordsLang = "en"): [number, num
       if (
         LENGTHS.has(len) &&
         HASHES.has((h ^ Math.imul(len, 0x9e3779b1)) >>> 0) &&
-        !inStem(text, i, j + 1, lang)
+        !inStem(text, i, j + 1, lists)
       )
         out.push([i, j + 1]);
     }
@@ -70,8 +83,8 @@ export function blockedSpans(text: string, lang: WordsLang = "en"): [number, num
   return out;
 }
 
-function inStem(text: string, a: number, b: number, lang: WordsLang): boolean {
-  for (const s of listsFor(lang).stems) {
+function inStem(text: string, a: number, b: number, lists: Lists): boolean {
+  for (const s of lists.stems) {
     for (
       let k = text.indexOf(s, Math.max(0, b - s.length));
       k >= 0 && k <= a;
@@ -82,13 +95,20 @@ function inStem(text: string, a: number, b: number, lang: WordsLang): boolean {
   return false;
 }
 
-/** True when a word (or phrase) contains a blocked token forwards or backwards. */
+/**
+ * True when a word (or phrase) contains a blocked token forwards or backwards.
+ *
+ * Spanish words and clues are read against the Spanish list in full, and against the English list only
+ * for long tokens (5+ letters) or when the whole word is the token. The English list holds short stems
+ * (DIE, GUN, SOD, TARD, BOMB…) that sit inside everyday Spanish: DIENTE, SEGUNDO, TODOS, TARDE, BOMBERO.
+ * Grid scans (scanGrid) stay strict in both languages, because random filler letters can be re-rolled.
+ */
 export function wordIsBlocked(word: string, lang: WordsLang = "en"): boolean {
   const w = foldAccents(word).replace(/[^A-ZÑ]/g, "");
-  return (
-    blockedSpans(w, lang).length > 0 ||
-    blockedSpans([...w].reverse().join(""), lang).length > 0
-  );
+  const reversed = [...w].reverse().join("");
+  if (lang !== "es") return blockedSpans(w, lang).length > 0 || blockedSpans(reversed, lang).length > 0;
+  // The whole-word case is forwards only: DOS read backwards is SOD, which is nobody's insult.
+  return [w, reversed].some((t) => spansIn(t, ES_ONLY_LISTS).length > 0 || spansIn(t, EN_IN_ES_LISTS).some(([a, b]) => b - a >= 5 || (t === w && a === 0 && b === t.length)));
 }
 
 export interface BlockedHit {
