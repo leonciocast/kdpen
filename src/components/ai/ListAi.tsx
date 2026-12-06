@@ -5,7 +5,7 @@
  */
 import React, { useState } from "react";
 import type { FlowCtl, Question } from "@/components/ui/Flow";
-import { AiFail, aiPost, batches, useAiUsage } from "./api";
+import { AiFail, aiPost, aiPostRetry, asFail, batches, useAiUsage } from "./api";
 import { AiLayout, CreditsMeter, ErrorState, Generating, NumberStepper, PreviewToolbar, ReviewNote, SideNote, UsedUpState } from "./parts";
 import { GuidedPrompt, GuidedState, OptionPill, initialGuided, themeChosen } from "./Guided";
 import { saveBookText } from "./bookText";
@@ -150,7 +150,7 @@ export function useListAi({ tool, flow, wordsPerPuzzle, maxLetters, keep, level:
         step(0);
         let id = runId;
         let titles: string[];
-        const plan = await aiPost<{ puzzleTitles: string[]; title?: string; intro?: string }>("/api/ai/plan", { tool, theme: theme.trim(), audience, ...extra, puzzleCount: count, bookLanguage: lang, runId: id }, signal);
+        const plan = await aiPostRetry<{ puzzleTitles: string[]; title?: string; intro?: string }>("/api/ai/plan", { tool, theme: theme.trim(), audience, ...extra, puzzleCount: count, bookLanguage: lang, runId: id }, signal);
         id = plan.runId ?? id;
         started(id);
         titles = plan.puzzleTitles.slice(0, count);
@@ -159,9 +159,19 @@ export function useListAi({ tool, flow, wordsPerPuzzle, maxLetters, keep, level:
         // Crossword answers come back with their checked clues: show the clue step while it works.
         const clueStep = cw ? setTimeout(() => step(2), 4000) : undefined;
         const out: DraftList[] = [];
+        let failed: AiFail | null = null;
         try {
           for (const b of batches(titles, cw ? 5 : 20)) {
-            const r = await aiPost<WordsAnswer>(path, body({ titles: b, runId: id }), signal);
+            // Asked again quietly; a batch that still fails is left out when other batches worked (a shorter book beats an error).
+            let r: WordsAnswer;
+            try {
+              r = await aiPostRetry<WordsAnswer>(path, body({ titles: b, runId: id }), signal);
+            } catch (e) {
+              const f = asFail(e);
+              if (f.kind !== "error") throw f;
+              failed = f;
+              continue;
+            }
             // "A theme for each puzzle" off: the lists still follow the titles, but are named by the book theme.
             for (const p of r.puzzles) out.push(toDraft(want.themes ? p.title : `${theme.trim()} ${out.length + 1}`.slice(0, 60), itemsOf(p)));
           }
@@ -171,7 +181,7 @@ export function useListAi({ tool, flow, wordsPerPuzzle, maxLetters, keep, level:
         step(2);
         titles = [];
         const ok = out.filter((l) => l.items.length);
-        if (!ok.length) throw new AiFail("error");
+        if (!ok.length) throw failed ?? new AiFail("error");
         return ok;
       },
       (r) => {

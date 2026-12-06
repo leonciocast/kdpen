@@ -19,6 +19,11 @@ const audience = z.enum(["kids", "tweens", "teens", "adults", "seniors"]).defaul
 const reader = z.string().trim().max(80).optional();
 const tone = z.enum(["warm", "playful", "calm", "classic", "educational"]).optional();
 const title = z.string().trim().min(2).max(60);
+/**
+ * Text the model writes back. Kept roomy on purpose: a reply that runs a little long (Spanish runs ~20% longer)
+ * is shortened in code instead of failing the whole answer; the prompts still ask for the real limits.
+ */
+const outText = (max: number) => z.string().trim().max(max);
 /** How hard the words (word search) or clues (crossword) should be. */
 const level = z.enum(["easy", "medium", "hard"]).optional();
 
@@ -52,11 +57,11 @@ export const PlanRequest = z.preprocess(liftBookLang, z.object({
 export type PlanRequest = z.infer<typeof PlanRequest>;
 
 export const BookPlan = z.object({
-  title: z.string().trim().min(3).max(80),
-  subtitle: z.string().trim().max(120).default(""),
-  intro: z.string().trim().min(20).max(900),
-  description: z.string().trim().min(20).max(600),
-  puzzleTitles: z.array(title).min(1).max(200),
+  title: outText(240).default(""),
+  subtitle: outText(400).default(""),
+  intro: outText(3000).default(""),
+  description: outText(2000).default(""),
+  puzzleTitles: z.array(outText(240)).max(260).default([]),
 });
 export type BookPlan = z.infer<typeof BookPlan>;
 
@@ -81,7 +86,7 @@ export const WordListsRequest = z.preprocess(liftBookLang, z.object({
 export type WordListsRequest = z.infer<typeof WordListsRequest>;
 
 export const WordLists = z.object({
-  puzzles: z.array(z.object({ title, words: z.array(z.string().trim().min(1).max(40)).min(1).max(60) })).min(1).max(WORDS_PER_CALL),
+  puzzles: z.array(z.object({ title: outText(240).default(""), words: z.array(z.string().trim().max(80)).max(80).default([]) })).min(1).max(WORDS_PER_CALL),
 });
 export type WordLists = z.infer<typeof WordLists>;
 
@@ -104,9 +109,9 @@ export const CrosswordWordsRequest = z.preprocess(liftBookLang, z.object({
 }));
 export type CrosswordWordsRequest = z.infer<typeof CrosswordWordsRequest>;
 
-const entry = z.object({ answer: z.string().trim().min(1).max(40), clue: z.string().trim().min(1).max(200) });
+const entry = z.object({ answer: z.string().trim().max(80), clue: z.string().trim().max(400) });
 export const CrosswordDraft = z.object({
-  puzzles: z.array(z.object({ title, entries: z.array(entry).min(1).max(40) })).min(1).max(CROSSWORDS_PER_CALL),
+  puzzles: z.array(z.object({ title: outText(240).default(""), entries: z.array(entry).max(80).default([]) })).min(1).max(CROSSWORDS_PER_CALL),
 });
 export type CrosswordDraft = z.infer<typeof CrosswordDraft>;
 
@@ -140,11 +145,11 @@ export const SudokuFrontMatterRequest = z.preprocess(liftBookLang, z.object({
 export type SudokuFrontMatterRequest = z.infer<typeof SudokuFrontMatterRequest>;
 
 export const SudokuFrontMatter = z.object({
-  title: z.string().trim().min(3).max(80),
-  subtitle: z.string().trim().max(120).default(""),
-  intro: z.string().trim().min(20).max(900),
-  howTo: z.string().trim().min(40).max(1200),
-  description: z.string().trim().min(20).max(600),
+  title: outText(240).default(""),
+  subtitle: outText(400).default(""),
+  intro: outText(3000).default(""),
+  howTo: outText(4000).default(""),
+  description: outText(2000).default(""),
 });
 export type SudokuFrontMatter = z.infer<typeof SudokuFrontMatter>;
 

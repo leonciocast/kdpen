@@ -20,7 +20,11 @@ export interface AiUsage extends AiCredits {
 
 export type AiFailKind = "credits" | "regenerates" | "off" | "cancelled" | "error";
 export class AiFail extends Error {
-  constructor(public kind: AiFailKind) {
+  /** `answered`: the server answered with an error, so nothing was done or charged (a dropped connection is not that). */
+  constructor(
+    public kind: AiFailKind,
+    public answered = false,
+  ) {
     super(kind);
   }
 }
@@ -103,12 +107,39 @@ export async function aiPost<T>(path: string, body: unknown, signal?: AbortSigna
     if (kind === "off" || j?.code === "ai-config") publish({ ...(cached ?? OFF), enabled: false } as AiUsage);
     if (kind === "credits") applyCredits({ creditsLeft: 0 });
     if (kind === "regenerates") applyCredits({ singleRegeneratesLeft: 0 });
-    throw new AiFail(kind);
+    throw new AiFail(kind, !r.ok);
   }
   return j;
 }
 
 export const asFail = (e: unknown): AiFail => (e instanceof AiFail ? e : new AiFail((e as Error)?.name === "AbortError" ? "cancelled" : "error"));
+
+const pause = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((res, rej) => {
+    const t = setTimeout(res, ms);
+    signal?.addEventListener("abort", () => (clearTimeout(t), rej(new AiFail("cancelled"))), { once: true });
+  });
+/** Quiet waits before asking again (the member only sees the working screen). */
+export const RETRY_WAITS_MS = [1500, 5000];
+
+/**
+ * aiPost, asked again quietly when the answer was a passing problem (the AI answer didn't come out right, the
+ * service was busy). Credits, AI switched off and Cancel are final. Inside a run (`runId` sent) asking again is
+ * always free. Without one, only a server error is asked again: that run was never charged. A dropped connection
+ * may hide an answer that worked and charged its run, so it is not repeated (that would charge a second credit).
+ */
+export async function aiPostRetry<T>(path: string, body: object, signal?: AbortSignal, waits: number[] = RETRY_WAITS_MS): Promise<T & { runId?: string }> {
+  for (let i = 0; ; i++) {
+    try {
+      return await aiPost<T>(path, body, signal);
+    } catch (e) {
+      const f = asFail(e);
+      const free = !!(body as { runId?: unknown }).runId || f.answered;
+      if (f.kind !== "error" || !free || i >= waits.length || signal?.aborted) throw f;
+      await pause(waits[i], signal);
+    }
+  }
+}
 
 /** Split a list into batches of n. */
 export const batches = <T,>(list: T[], n: number): T[][] => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));

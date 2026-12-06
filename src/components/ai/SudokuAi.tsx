@@ -6,7 +6,7 @@
  */
 import React, { useState } from "react";
 import type { FlowCtl, Question } from "@/components/ui/Flow";
-import { aiPost, useAiUsage } from "./api";
+import { aiPost, aiPostRetry, useAiUsage } from "./api";
 import { AiLayout, CreditsMeter, ErrorState, Generating, ItemRow, PreviewToolbar, ReviewNote, RowState, SideNote, UsedUpState } from "./parts";
 import { GuidedPrompt, GuidedState, initialGuided, themeChosen } from "./Guided";
 import { single, useAiRun } from "./useAiRun";
@@ -59,7 +59,7 @@ export function useSudokuAi({ flow, mixLabel, puzzleCount, difficulty }: { flow:
         const t1 = setTimeout(() => step(1), 1500);
         const t2 = setTimeout(() => step(2), 4500);
         try {
-          const r = await aiPost<Answer>("/api/ai/sudoku/front-matter", body({ runId }), signal);
+          const r = await aiPostRetry<Answer>("/api/ai/sudoku/front-matter", body({ runId }), signal);
           started(r.runId ?? runId);
           return r;
         } finally {

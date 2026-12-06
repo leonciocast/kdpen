@@ -39,6 +39,11 @@ const CLUES_ES: Record<string, string> = {
   ÁRBOL: "Planta alta con tronco y ramas",
 };
 
+/** Faith & calm stand-ins: real religious words, including ones the blocklist drops (GRATITUDE, SHEEP, VERSÍCULO). */
+const FAITH = ["PRAYER", "FAITH", "GRACE", "PSALM", "HEAVEN", "ANGEL", "HYMN", "PRAISE", "MERCY", "GOSPEL", "CHURCH", "BIBLE", "JESUS", "SHEPHERD", "MANGER", "PROPHET", "MIRACLE", "PARABLE", "GRATITUDE", "SHEEP", "BLESSING", "AMEN", "SPIRIT", "HOPE"];
+const FAITH_ES = ["ORACIÓN", "FE", "GRACIA", "SALMO", "CIELO", "ÁNGEL", "HIMNO", "ALABANZA", "IGLESIA", "BIBLIA", "JESÚS", "DIOS", "PESEBRE", "PROFETA", "MILAGRO", "PARÁBOLA", "VERSÍCULO", "BENDICIÓN", "AMÉN", "ESPÍRITU", "ESPERANZA", "GRATITUD", "PASTOR", "BELÉN", "MISERICORDIA"];
+const faith = (prompt: string) => /Theme[^\n]*"[^"]*(bible|prayer|gratitude|mindful|relig|jesus|god|psalm|church|biblia|oraci|gratitud|atenci|salmo|iglesia|dios)/i.test(prompt);
+
 const spanish = (prompt: string) => /in Spanish/.test(prompt);
 
 const titlesIn = (prompt: string) => [...prompt.matchAll(/^\d+\. (.+)$/gm)].map((m) => m[1]);
@@ -71,14 +76,17 @@ export function mockBookLlm(job: Job, opts: { delayMs?: number; badClueEvery?: n
       }
       case "write_word_lists":
         {
-          const list = spanish(r.prompt) ? WORDS_ES : WORDS;
+          const list = faith(r.prompt) ? (spanish(r.prompt) ? FAITH_ES : FAITH) : spanish(r.prompt) ? WORDS_ES : WORDS;
           input = { puzzles: titlesIn(r.prompt).map((title, i) => ({ title, words: [...list.slice(i % 4), ...list.slice(0, i % 4)], })) };
         }
         break;
       case "write_crossword_entries":
         {
           const es = spanish(r.prompt);
-          input = { puzzles: titlesIn(r.prompt).map((title) => ({ title, entries: (es ? WORDS_ES : WORDS).map((w) => ({ answer: w, clue: (es ? CLUES_ES : CLUES)[w] })) })) };
+          const f = faith(r.prompt);
+          const list = f ? (es ? FAITH_ES : FAITH) : es ? WORDS_ES : WORDS;
+          const clue = (w: string) => (f ? (es ? `Palabra de fe de ${w.length} letras` : `Faith word with ${w.length} letters`) : (es ? CLUES_ES : CLUES)[w]);
+          input = { puzzles: titlesIn(r.prompt).map((title) => ({ title, entries: list.map((w) => ({ answer: w, clue: clue(w) })) })) };
         }
         break;
       case "check_clues": {

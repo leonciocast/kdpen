@@ -35,6 +35,10 @@ export class AiError extends Error {
   constructor(
     message: string,
     readonly kind: "config" | "throttled" | "timeout" | "bad-output" | "upstream",
+    /** For bad-output: "cut-off" = the reply hit max_tokens; "no-json" = no tool call or JSON came back (a refusal or chat text). */
+    readonly detail?: "cut-off" | "no-json",
+    /** Tokens the failed call still used (so the cost meter counts them). */
+    readonly usage?: Usage,
   ) {
     super(message);
   }
@@ -60,7 +64,7 @@ export function extractToolInput(out: ConverseCommandOutput, toolName: string): 
       /* fall through */
     }
   }
-  throw new AiError("The model didn't return the expected JSON.", "bad-output");
+  throw new AiError("The model didn't return the expected JSON.", "bad-output", "no-json");
 }
 
 export interface BedrockOptions {
@@ -74,6 +78,11 @@ export interface BedrockOptions {
   backoffMs?: number;
   /** Thinking effort (low/medium/high) or "off" to send no effort field. */
   effort?: string;
+  /**
+   * Retry a cut-off or JSON-less reply with the very same request (default true, the mystery maker).
+   * Create-with-AI books pass false: askJson re-asks with a bigger budget or plain feedback instead.
+   */
+  retryBadOutput?: boolean;
 }
 
 export function bedrockLlm(opts: BedrockOptions = {}): Llm {
@@ -109,8 +118,12 @@ export function bedrockLlm(opts: BedrockOptions = {}): Llm {
       try {
         const out = await client.send(new ConverseCommand(input), { abortSignal });
         const usage = { inputTokens: out.usage?.inputTokens ?? 0, outputTokens: out.usage?.outputTokens ?? 0 };
-        if (out.stopReason === "max_tokens") throw new AiError("The reply was cut off (too long).", "bad-output");
-        return { input: extractToolInput(out, req.tool.name), usage, ms: Date.now() - t0 };
+        if (out.stopReason === "max_tokens") throw new AiError("The reply was cut off (too long).", "bad-output", "cut-off", usage);
+        try {
+          return { input: extractToolInput(out, req.tool.name), usage, ms: Date.now() - t0 };
+        } catch (x) {
+          throw x instanceof AiError ? new AiError(x.message, x.kind, x.detail, usage) : x;
+        }
       } catch (e) {
         lastErr = e;
         const err = e as Error & { name?: string; $metadata?: { httpStatusCode?: number } };
@@ -129,6 +142,7 @@ export function bedrockLlm(opts: BedrockOptions = {}): Llm {
         }
         if (/AccessDenied|UnrecognizedClient|InvalidSignature|CredentialsProviderError|Could not load credentials|security token/i.test(msg)) throw new AiError("AWS credentials are missing or not allowed to use this model.", "config");
         if (/ResourceNotFound|model identifier is invalid|on-demand throughput isn/i.test(msg)) throw new AiError(`The model ${modelId} isn't available in this AWS region or account.`, "config");
+        if (e instanceof AiError && e.kind === "bad-output" && opts.retryBadOutput === false) throw e;
         const timedOut = err.name === "AbortError" || err.name === "TimeoutError" || timeout.aborted;
         const retryable = timedOut || e instanceof AiError || RETRYABLE.test(msg) || (err.$metadata?.httpStatusCode ?? 0) >= 500 || err.$metadata?.httpStatusCode === 429;
         if (!retryable || attempt === retries) break;
