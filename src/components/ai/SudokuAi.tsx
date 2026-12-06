@@ -7,17 +7,17 @@
 import React, { useState } from "react";
 import type { FlowCtl, Question } from "@/components/ui/Flow";
 import { aiPost, useAiUsage } from "./api";
-import { AiLayout, CreditsMeter, ErrorState, Generating, ItemRow, PreviewToolbar, ReviewNote, RowState, SideNote, SummaryRow, UsedUpState } from "./parts";
+import { AiLayout, CreditsMeter, ErrorState, Generating, ItemRow, PreviewToolbar, ReviewNote, RowState, SideNote, UsedUpState } from "./parts";
 import { GuidedPrompt, GuidedState, initialGuided, themeChosen } from "./Guided";
 import { single, useAiRun } from "./useAiRun";
 import { saveBookText } from "./bookText";
 import { useWordsLanguage } from "@/components/ui/WordsLanguage";
 
 type Field = "title" | "subtitle" | "intro";
-const FIELDS: { key: Field; label: string; check: string }[] = [
-  { key: "title", label: "Title", check: "Book title" },
-  { key: "subtitle", label: "Theme", check: "Theme line" },
-  { key: "intro", label: "Intro", check: "Intro (welcome note)" },
+const FIELDS: { key: Field; label: string; check: string; help: string }[] = [
+  { key: "title", label: "Title", check: "Book title", help: "A title idea you can edit" },
+  { key: "subtitle", label: "Theme", check: "Theme line", help: "A short line about your theme" },
+  { key: "intro", label: "Intro", check: "Intro (welcome note)", help: "A short note for the first page" },
 ];
 const STEPS = ["Reading your theme", "Writing a book title", "Writing your intro"];
 const META = "Optional · Create with AI";
@@ -47,7 +47,7 @@ export function useSudokuAi({ flow, mixLabel, puzzleCount, difficulty }: { flow:
   const [items, setItems] = useState<Partial<Record<Field, Item>>>({});
   const [regenLimit, setRegenLimit] = useState(false);
   const canRegen = !regenLimit && (usage?.singleRegeneratesLeft ?? 1) > 0;
-  const body = (extra: object) => ({ theme: theme.trim(), audience, tone, ...(g.reader.trim() ? { reader: g.reader.trim() } : {}), puzzleCount: Math.max(1, puzzleCount), difficulty, bookLanguage: lang, ...extra });
+  const body = (extra: object) => ({ theme: theme.trim(), audience, tone, puzzleCount: Math.max(1, puzzleCount), difficulty, bookLanguage: lang, ...extra });
   const patch = (k: Field, f: (x: Item) => Item | null) => setItems((prev) => ({ ...prev, [k]: prev[k] ? (f(prev[k]!) ?? undefined) : undefined }));
   const shown = FIELDS.filter((f) => want[f.key] && items[f.key]);
 
@@ -144,21 +144,16 @@ export function useSudokuAi({ flow, mixLabel, puzzleCount, difficulty }: { flow:
                 <GuidedPrompt
                   tool="sudoku"
                   name="Sudoku"
-                  mixHeading={false}
                   g={g}
                   set={set}
                   usage={usage}
                   canCreate={themeChosen(g) && Object.values(want).some(Boolean)}
                   onCreate={() => void generate(true)}
                   onBackOut={other}
-                  writes={FIELDS.map((f) => ({ key: f.key, label: f.check, checked: want[f.key], onChange: (v: boolean) => setWant((w) => ({ ...w, [f.key]: v })) }))}
+                  writes={FIELDS.map((f) => ({ key: f.key, label: f.check, description: f.help, checked: want[f.key], onChange: (v: boolean) => setWant((w) => ({ ...w, [f.key]: v })) }))}
                   wordsLang={{ value: lang, explicit: words_.explicit, set: words_.setLang }}
-                  mix={
-                    <>
-                      <SummaryRow label="Puzzle mix" value={mixLabel} />
-                      <p className="ai-g-help">Difficulty and number of puzzles come from Step 1. Booktol makes the puzzles; AI only writes the words around them.</p>
-                    </>
-                  }
+                  mixSummary={mixLabel}
+                  onChangeMix={other}
                 />
               ),
             };
