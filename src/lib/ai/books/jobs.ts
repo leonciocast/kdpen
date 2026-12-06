@@ -55,12 +55,26 @@ export interface Notes {
 const THINKING = 1500;
 const langK = (es: boolean) => (es ? 1.6 : 1);
 const budget = (es: boolean, answerTokens: number, cap = 24000) => Math.min(cap, THINKING + Math.ceil(answerTokens * langK(es)));
-/** Run `f` over items, at most `n` at once (models answer small requests faster and never run out of room). */
+/**
+ * Run `f` over items, at most `n` at once (models answer small requests faster and never run out of room).
+ * After a failure no new item starts, and the error is thrown only once every call already running has finished,
+ * so the route's cost settle counts every token.
+ */
 async function pool<T>(items: T[], n: number, f: (t: T) => Promise<void>) {
   let i = 0;
-  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
-    while (i < items.length) await f(items[i++]);
-  }));
+  let failed: { e: unknown } | null = null;
+  await Promise.all(
+    Array.from({ length: Math.min(n, items.length) }, async () => {
+      while (!failed && i < items.length) {
+        try {
+          await f(items[i++]);
+        } catch (e) {
+          failed ??= { e };
+        }
+      }
+    }),
+  );
+  if (failed) throw (failed as { e: unknown }).e;
 }
 const chunks = <T,>(list: T[], n: number) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => ({ start: i * n, items: list.slice(i * n, i * n + n) }));
 /** Problems with the model's answer (cut off, a refusal, never the right shape) are handled here; AWS, timeouts and cancels are not. */

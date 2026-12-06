@@ -77,7 +77,7 @@ export const MAX_OUTPUT_TOKENS = 32_000;
 /** The output budget of each attempt: x3, then x8 after cut-off replies (thinking can be long), capped. */
 export const GROWTH: readonly number[] = [1, 3, 8];
 export const attemptBudgets = (maxTokens: number, reasks = 2, growth: readonly number[] = GROWTH) =>
-  Array.from({ length: reasks + 1 }, (_, i) => Math.min(MAX_OUTPUT_TOKENS, maxTokens * growth[Math.min(i, growth.length - 1)]));
+  Array.from({ length: reasks + 1 }, (_, i) => Math.min(MAX_OUTPUT_TOKENS, Math.ceil(maxTokens * growth[Math.min(i, growth.length - 1)])));
 
 /** Most a single ask can cost (every attempt cut off at its full, growing output budget). Used for the meter's hold. */
 export function askCeilingUsd(models: Models, job: Job, promptChars: number, maxTokens: number, reasks = 2, growth: readonly number[] = GROWTH): number {

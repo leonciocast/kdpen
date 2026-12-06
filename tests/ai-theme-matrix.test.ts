@@ -11,7 +11,8 @@ import { crosswordCeiling, planCeiling, sudokuCeiling, wordListsCeiling } from "
 import { CostMeter, MemoryLedger, type MeterLimits } from "@/lib/ai/books/meter";
 import { IDEAS } from "@/components/ai/Guided";
 import { crosswordWords, planBook, sudokuFrontMatter, wordLists } from "@/lib/ai/books/jobs";
-import { bedrockModels } from "@/lib/ai/books/router";
+import { attemptBudgets, bedrockModels } from "@/lib/ai/books/router";
+import { AiError } from "@/lib/ai/bedrock";
 import { Spend } from "@/lib/ai/books/router";
 import { CrosswordWordsRequest, PlanRequest, SudokuFrontMatterRequest, WordListsRequest } from "@/lib/ai/books/schemas";
 import { fakeConverse, fakeModels, type FakeOpts } from "./helpers/fakeBedrock";
@@ -160,8 +161,47 @@ describe("the routes answer 200 for every faith theme, and the browser asks agai
     const answers = [reply(502, { error: "x", code: "ai-bad-output" }), reply(429, { error: "busy", code: "limit-busy" }), reply(200, { puzzles: [] })];
     const fetchMock = vi.fn(async () => answers.shift()!);
     vi.stubGlobal("fetch", fetchMock);
-    await expect(aiPostRetry("/api/ai/word-search/words", {}, undefined, [1, 1])).resolves.toEqual({ puzzles: [] });
+    // A plan without a run yet: a server error never charged it, so it is asked again.
+    await expect(aiPostRetry("/api/ai/plan", {}, undefined, [1, 1])).resolves.toEqual({ puzzles: [] });
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+  test("a dropped connection is not repeated without a run (it may have worked and charged), but is inside a run", async () => {
+    const fetchMock = vi.fn(async () => {
+      throw new TypeError("network");
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(aiPostRetry("/api/ai/plan", { theme: "x" }, undefined, [1, 1])).rejects.toMatchObject({ kind: "error" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fetchMock.mockClear();
+    await expect(aiPostRetry("/api/ai/word-search/words", { runId: "r" }, undefined, [1, 1])).rejects.toMatchObject({ kind: "error" });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+  test("a cut-off clue check is asked again with a whole-number budget", () => {
+    expect(attemptBudgets(3101, 1, [1, 1.5])).toEqual([3101, 4652]);
+  });
+  test("a chunk that fails for AWS reasons waits for the calls still running before the error reaches the route", async () => {
+    let running = 0;
+    let maxSeenAfterThrow = -1;
+    let thrown = false;
+    const models = {
+      id: () => "global.anthropic.claude-haiku-5-5",
+      llm: () => async () => {
+        running++;
+        const first = running === 1;
+        await new Promise((r) => setTimeout(r, first ? 5 : 40));
+        running--;
+        if (first) {
+          thrown = true;
+          throw new AiError("AWS credentials are missing or not allowed to use this model.", "config");
+        }
+        if (thrown) maxSeenAfterThrow = Math.max(maxSeenAfterThrow, running);
+        return { input: { puzzles: [] }, usage: { inputTokens: 1, outputTokens: 1 }, ms: 1 };
+      },
+    } as never;
+    const spend = new Spend();
+    await expect(wordLists(models, spend, WordListsRequest.parse({ theme: "Prayer", titles: Array.from({ length: 20 }, (_, i) => `Title ${i}`) }))).rejects.toMatchObject({ kind: "config" });
+    expect(running).toBe(0);
+    expect(spend.calls).toBeGreaterThanOrEqual(3);
   });
   test("credits used up and AI switched off are final (no quiet retry)", async () => {
     for (const [status, code, kind] of [[429, "limit-credits", "credits"], [503, "not-configured", "off"]] as const) {
