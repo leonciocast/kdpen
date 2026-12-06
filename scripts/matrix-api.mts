@@ -166,6 +166,38 @@ for (const lang of ["en", "es"] as const) {
   check("regenerate: one word list is a free single regenerate (Spanish)", one.status === 200 && one.json?.puzzles?.length === 1, `HTTP ${one.status}`);
 }
 
+// ------------------------------------------------------------ every guided theme (4 categories x 4) and typed ones, both languages, all 3 puzzles
+// The app must run with generous local limits for this (AI_MONTHLY_CREDITS and AI_MEMBER_DAILY_REQUESTS), since each book is a run.
+{
+  const THEMES = ["Christmas", "Halloween", "Summer", "Thanksgiving", "Gardening", "Cooking", "Travel", "Sports", "Ocean animals", "Farm animals", "Birds", "Dinosaurs", "Bible verses", "Gratitude", "Mindfulness", "Prayer", "religion", "Religión", "Jesus and his disciples", "Salmos y oraciones", "Gratitude journal", "Garden birds for seniors"];
+  let bad = 0;
+  for (const theme of THEMES)
+    for (const lang of ["en", "es"] as const) {
+      for (const tool of ["word-search", "crossword"] as const) {
+        const p = await post(api, "/api/ai/plan", { tool, theme, audience: "seniors", tone: "calm", puzzleCount: 10, bookLanguage: lang });
+        const titles: string[] = p.json?.puzzleTitles ?? [];
+        const w =
+          tool === "word-search"
+            ? await post(api, "/api/ai/word-search/words", { theme, audience: "seniors", tone: "calm", titles, wordsPerPuzzle: 20, maxLetters: 15, bookLanguage: lang, runId: p.json?.runId })
+            : await post(api, "/api/ai/crossword/words", { theme, audience: "seniors", tone: "calm", titles: titles.slice(0, 5), wordsPerPuzzle: 18, bookLanguage: lang, runId: p.json?.runId });
+        const lists: any[] = w.json?.puzzles ?? [];
+        const ok = p.status === 200 && titles.length === 10 && w.status === 200 && lists.length > 0 && lists.every((x) => (x.words ?? x.entries ?? []).length >= 8);
+        const all = lists.flatMap((x) => (x.words ?? (x.entries ?? []).map((e: any) => e.answer)) as string[]);
+        const filtered = !all.some((x) => ["GRATITUDE", "SHEEP", "VERSÍCULO"].includes(x));
+        if (!ok || !filtered) {
+          bad++;
+          check(`theme matrix: ${tool} ${lang} "${theme}"`, false, `plan ${p.status}, words ${w.status} ${w.json?.code ?? ""}, lists ${lists.length}, filtered ${filtered}`);
+        }
+      }
+      const s = await post(api, "/api/ai/sudoku/front-matter", { theme, audience: "seniors", tone: "calm", puzzleCount: 50, difficulty: "mixed", bookLanguage: lang });
+      if (!(s.status === 200 && s.json?.title)) {
+        bad++;
+        check(`theme matrix: sudoku ${lang} "${theme}"`, false, `HTTP ${s.status} ${s.json?.code ?? ""}`);
+      }
+    }
+  check(`theme matrix: ${THEMES.length} themes x 2 languages x 3 puzzles all answer 200 with usable lists (blocked words filtered, never the list)`, bad === 0, `${bad} failed`);
+}
+
 // ------------------------------------------------------------ other AI routes
 {
   const o = await api.get(`${BASE}/api/ai/opportunities?type=word-search`, { failOnStatusCode: false });

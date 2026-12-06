@@ -110,6 +110,31 @@ export async function aiPost<T>(path: string, body: unknown, signal?: AbortSigna
 
 export const asFail = (e: unknown): AiFail => (e instanceof AiFail ? e : new AiFail((e as Error)?.name === "AbortError" ? "cancelled" : "error"));
 
+const pause = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((res, rej) => {
+    const t = setTimeout(res, ms);
+    signal?.addEventListener("abort", () => (clearTimeout(t), rej(new AiFail("cancelled"))), { once: true });
+  });
+/** Quiet waits before asking again (the member only sees the working screen). */
+export const RETRY_WAITS_MS = [1500, 5000];
+
+/**
+ * aiPost, asked again quietly when the answer was a passing problem (the AI answer didn't come out right, the
+ * service was busy, a dropped connection). Credits, AI switched off and Cancel are final. Asking again inside a
+ * run is free; a plan that failed never charged its run.
+ */
+export async function aiPostRetry<T>(path: string, body: unknown, signal?: AbortSignal, waits: number[] = RETRY_WAITS_MS): Promise<T & { runId?: string }> {
+  for (let i = 0; ; i++) {
+    try {
+      return await aiPost<T>(path, body, signal);
+    } catch (e) {
+      const f = asFail(e);
+      if (f.kind !== "error" || i >= waits.length || signal?.aborted) throw f;
+      await pause(waits[i], signal);
+    }
+  }
+}
+
 /** Split a list into batches of n. */
 export const batches = <T,>(list: T[], n: number): T[][] => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));
 

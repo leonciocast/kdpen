@@ -26,7 +26,7 @@ export function bedrockModels(env: NodeJS.ProcessEnv = process.env): Models {
       const m = id(job);
       let l = clients.get(m);
       if (!l) {
-        l = bedrockLlm({ modelId: m, region: env.AI_TEXT_REGION?.trim() || env.AWS_REGION || DEFAULT_TEXT_REGION, retries: 3, timeoutMs: 120_000 });
+        l = bedrockLlm({ modelId: m, region: env.AI_TEXT_REGION?.trim() || env.AWS_REGION || DEFAULT_TEXT_REGION, retries: 3, timeoutMs: 120_000, retryBadOutput: false });
         clients.set(m, l);
       }
       return l;
@@ -61,6 +61,8 @@ export interface AskOptions<T> {
   check?: (value: T) => string[];
   /** Re-asks after the first try (default 2). */
   reasks?: number;
+  /** How much bigger each attempt's output budget may grow after a cut-off reply (default GROWTH). */
+  growth?: readonly number[];
   signal?: AbortSignal;
 }
 
@@ -70,26 +72,52 @@ const issues = (e: z.ZodError) =>
     .map((i) => `${i.path.join(".") || "root"}: ${i.message}`)
     .join("; ");
 
-/** Most a single ask can cost (every attempt using its full output budget). Used for the meter's hold. */
-export function askCeilingUsd(models: Models, job: Job, promptChars: number, maxTokens: number, reasks = 2): number {
+/** Most output tokens one reply may use: a cut-off reply is asked again with a bigger budget, up to this. */
+export const MAX_OUTPUT_TOKENS = 32_000;
+/** The output budget of each attempt: x3, then x8 after cut-off replies (thinking can be long), capped. */
+export const GROWTH: readonly number[] = [1, 3, 8];
+export const attemptBudgets = (maxTokens: number, reasks = 2, growth: readonly number[] = GROWTH) =>
+  Array.from({ length: reasks + 1 }, (_, i) => Math.min(MAX_OUTPUT_TOKENS, maxTokens * growth[Math.min(i, growth.length - 1)]));
+
+/** Most a single ask can cost (every attempt cut off at its full, growing output budget). Used for the meter's hold. */
+export function askCeilingUsd(models: Models, job: Job, promptChars: number, maxTokens: number, reasks = 2, growth: readonly number[] = GROWTH): number {
   const p = tokenPrice(models.id(job));
-  const attempts = reasks + 1;
   const inTok = approxTokens("x".repeat(Math.min(promptChars, MAX_PROMPT_CHARS))) + 1500; // system prompt, schema, feedback
-  return (attempts * (inTok * p.input + maxTokens * p.output)) / 1e6;
+  return attemptBudgets(maxTokens, reasks, growth).reduce((usd, out) => usd + (inTok * p.input + out * p.output) / 1e6, 0);
 }
 
-/** Ask for JSON through a tool, validate it, re-ask with the problems. Throws AiError("bad-output") when it never fits. */
+/**
+ * Ask for JSON through a tool, validate it, re-ask with the problems. A reply that was cut off is asked
+ * again with a bigger output budget (x3, then x8); a reply with no tool call (a refusal or chat text) is asked again
+ * with plain feedback. Throws AiError("bad-output") only when no attempt ever fits the schema.
+ */
 export async function askJson<T>(models: Models, spend: Spend, o: AskOptions<T>): Promise<{ value: T; problems: string[] }> {
   if (o.prompt.length > MAX_PROMPT_CHARS) throw new AiError("That request is too long. Please shorten it.", "bad-output");
   const llm = models.llm(o.job);
   const model = models.id(o.job);
   const reasks = o.reasks ?? 2;
+  const budgets = attemptBudgets(o.maxTokens, reasks, o.growth);
   let feedback = "";
   let last: string[] = [];
   let lastValue: T | undefined;
+  let grow = 0;
   for (let attempt = 0; attempt <= reasks; attempt++) {
-    const req: ToolRequest = { system: o.system, prompt: o.prompt + feedback, tool: { ...o.tool, schema: toolSchema(o.schema) }, maxTokens: o.maxTokens };
-    const out = await llm(req, o.signal);
+    const req: ToolRequest = { system: o.system, prompt: o.prompt + feedback, tool: { ...o.tool, schema: toolSchema(o.schema) }, maxTokens: budgets[grow] };
+    let out: Awaited<ReturnType<Llm>>;
+    try {
+      out = await llm(req, o.signal);
+    } catch (e) {
+      if (!(e instanceof AiError) || e.kind !== "bad-output" || o.signal?.aborted) throw e;
+      if (e.usage) spend.add(model, e.usage);
+      last = [e.message];
+      if (e.detail === "cut-off") {
+        grow = Math.min(grow + 1, budgets.length - 1);
+        feedback = `\n\nYour previous answer was cut off because it ran too long. Think briefly, keep every field short, and answer again, in full, by calling the ${o.tool.name} tool.`;
+      } else {
+        feedback = `\n\nYour previous reply did not call the ${o.tool.name} tool. This is ordinary, family-friendly content for a printed activity book. Answer by calling the ${o.tool.name} tool with JSON only.`;
+      }
+      continue;
+    }
     spend.add(model, out.usage);
     const parsed = o.schema.safeParse(out.input);
     if (!parsed.success) {

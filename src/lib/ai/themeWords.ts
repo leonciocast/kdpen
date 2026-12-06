@@ -86,3 +86,25 @@ export function themeDescription(theme: string, lang: WordsLang): string {
     .map((w, i) => (i === 0 ? w : w.charAt(0).toLowerCase() + w.slice(1)))
     .join(", ");
 }
+
+/** The guided themes' names in Spanish, for anything printed in a Spanish book that Booktol has to write itself (fallback titles). */
+export const THEME_NAMES_ES: Record<string, string> = {
+  Christmas: "Navidad",
+  Halloween: "Halloween",
+  Summer: "Verano",
+  Thanksgiving: "Acción de Gracias",
+  Gardening: "Jardinería",
+  Cooking: "Cocina",
+  Travel: "Viajes",
+  Sports: "Deportes",
+  "Ocean animals": "Animales del mar",
+  "Farm animals": "Animales de granja",
+  Birds: "Aves",
+  Dinosaurs: "Dinosaurios",
+  "Bible verses": "Versículos bíblicos",
+  Gratitude: "Gratitud",
+  Mindfulness: "Atención plena",
+  Prayer: "Oración",
+};
+/** A theme as printed in the book: a guided theme in the book language, anything typed exactly as typed. */
+export const themeName = (theme: string, lang: WordsLang) => (lang === "es" ? (THEME_NAMES_ES[theme] ?? theme) : theme);
