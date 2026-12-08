@@ -2,8 +2,16 @@
 import { tidyHandlers } from "@/components/ui/tidyText";
 import { tidyLines, tidySpaces } from "@/lib/text";
 import { plural } from "@/lib/plural";
-import React, { useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WordsLanguageToggle, useWordsLanguage } from "@/components/ui/WordsLanguage";
+import ActiveBookSessionBar from "@/components/books/ActiveBookSessionBar";
+import {
+  clearUrlBookQuery,
+  hydrateToolGlobalsFromSavedBook,
+  readUrlBookQuery,
+  saveCrosswordSessionBook,
+} from "@/components/books/toolSessionSync";
+import { loadSavedBook, setActiveBookId } from "@/lib/books/store";
 import { bookCopy } from "@/lib/bookCopy";
 import { foldAccents } from "@/lib/wordsLang";
 import { DraftTheme, PasteBox, PasteReview, draftsFrom, pasteTotals } from "@/components/ui/SmartPaste";
@@ -15,6 +23,7 @@ import { useStages } from "@/components/ui/useStages";
 import { toast } from "react-toastify";
 import ToolHeader from "@/components/site/ToolHeader";
 import BookExport from "@/components/ui/BookExport";
+import BookCoverBridge from "@/components/cover/BookCoverBridge";
 import DesignStep from "@/components/ui/DesignStep";
 import ItemPager from "@/components/ui/ItemPager";
 import JobProgress from "@/components/ui/JobProgress";
@@ -41,7 +50,7 @@ import { AiChoiceCard } from "@/components/ai/parts";
 import { useAiUsage } from "@/components/ai/api";
 import { useListAi } from "@/components/ai/ListAi";
 
-const STEPS = [{ label: "Words & clues" }, { label: "Build & review" }, { label: "Design" }, { label: "Export book" }];
+const STEPS = [{ label: "Words & clues" }, { label: "Build & review" }, { label: "Design" }, { label: "Export book" }, { label: "Book cover" }];
 
 const SAMPLE = [
   "LION - King of the jungle",
@@ -127,6 +136,8 @@ export default function CrossWordGenerator() {
   const rawDesignApi = useDesign("crossword");
   const [refit, setRefit] = useState<{ progress: Progress | null; cancel: () => void } | null>(null);
   const idRef = useRef(1);
+  const [sessionBookId, setSessionBookId] = useState<string | null>(null);
+  const sessionBookIdRef = useRef<string | null>(null);
 
   const add = (cands: { answer: string; clue: string; theme?: string }[], source: string) => {
     const res = validateEntries(cands, entries, CROSSWORD_MAX_WORDS, lang);
@@ -252,7 +263,7 @@ export default function CrossWordGenerator() {
   const puzzle = puzzles[active];
   const usable = useMemo(() => puzzles.filter((p) => p.cw.placements.length > 1), [puzzles]);
   const planList = useMemo(() => puzzles.map((p) => ({ title: p.title, theme: p.theme })), [puzzles]);
-  const maxReachable = entries.length < 2 ? 0 : usable.length ? 3 : 1;
+  const maxReachable = entries.length < 2 ? 0 : usable.length ? 4 : 1;
   const themes = useMemo(() => new Set(usable.map((p) => p.theme).filter(Boolean)).size, [usable]);
   const toItem = (p: CwPuzzle): CrosswordItem => ({ cw: p.cw, title: p.title, theme: p.theme });
 
@@ -676,9 +687,125 @@ export default function CrossWordGenerator() {
     },
   ];
 
+  const setCwDesignFn = rawDesignApi.setDesign;
+  const goToRef = useRef(goTo);
+  useEffect(() => {
+    goToRef.current = goTo;
+  }, [goTo]);
+  useEffect(() => {
+    sessionBookIdRef.current = sessionBookId;
+  }, [sessionBookId]);
+
+  const applyLoadedBookState = useCallback(
+    (saved: Awaited<ReturnType<typeof loadSavedBook>>, stepParam?: string | null) => {
+      if (!saved || saved.interior.kind !== "crossword") return;
+      hydrateToolGlobalsFromSavedBook("crossword", saved);
+      setCwDesignFn(saved.design);
+      setEntries(saved.interior.entries);
+      setPerPuzzle(saved.interior.perPuzzle || 12);
+      setPuzzles(saved.interior.puzzles);
+      idRef.current = saved.interior.puzzles.reduce((m, p) => Math.max(m, p.id), 0) + 1;
+      setBuiltSig(
+        `${saved.interior.perPuzzle || 12}|${saved.interior.entries.map((e) => `${e.answer}:${e.clue}:${e.theme ?? ""}`).join("\u0001")}`,
+      );
+      setActive(0);
+      setSessionBookId(saved.id);
+      sessionBookIdRef.current = saved.id;
+
+      const hasUsable = saved.interior.puzzles.some((p) => p.cw.placements.length > 1);
+      if (stepParam === "cover" || stepParam === "4") {
+        goToRef.current(hasUsable ? 4 : 0, hasUsable ? "editor" : "list");
+      } else if (stepParam === "export" || stepParam === "3") {
+        goToRef.current(hasUsable ? 3 : 0);
+      } else if (stepParam === "design" || stepParam === "2") {
+        goToRef.current(hasUsable ? 2 : 0);
+      } else if (stepParam === "review" || stepParam === "1") {
+        goToRef.current(hasUsable ? 1 : 0, "results");
+      } else {
+        goToRef.current(0, saved.interior.entries.length > 0 ? "list" : "how");
+      }
+    },
+    [setCwDesignFn],
+  );
+
+  useEffect(() => {
+    let alive = true;
+    const { bookId, stepParam } = readUrlBookQuery();
+    if (bookId) {
+      void loadSavedBook(bookId).then((saved) => {
+        if (alive && saved) applyLoadedBookState(saved, stepParam);
+      });
+    }
+    return () => {
+      alive = false;
+    };
+  }, [applyLoadedBookState]);
+
+  useEffect(() => {
+    if (usable.length === 0 && !sessionBookIdRef.current) return;
+    if (entries.length === 0 && usable.length === 0) return;
+    const timer = window.setTimeout(() => {
+      void saveCrosswordSessionBook({
+        existingId: sessionBookIdRef.current,
+        entries,
+        perPuzzle,
+        puzzles,
+        design: rawDesignApi.design,
+        lang,
+      }).then((saved) => {
+        if (sessionBookIdRef.current !== saved.id) {
+          sessionBookIdRef.current = saved.id;
+          setSessionBookId(saved.id);
+        }
+      });
+    }, 420);
+    return () => window.clearTimeout(timer);
+  }, [entries, lang, perPuzzle, puzzles, rawDesignApi.design, usable.length]);
+
+  const handleManualSaveBook = () => {
+    void saveCrosswordSessionBook({
+      existingId: sessionBookIdRef.current,
+      entries,
+      perPuzzle,
+      puzzles,
+      design: rawDesignApi.design,
+      lang,
+    }).then((saved) => {
+      sessionBookIdRef.current = saved.id;
+      setSessionBookId(saved.id);
+      toast.success(`Saved "${saved.frontMatter.title}" to My Books.`);
+    });
+  };
+
+  const handleStartFreshBook = () => {
+    sessionBookIdRef.current = null;
+    setSessionBookId(null);
+    setActiveBookId("crossword", null);
+    setEntries([]);
+    setPuzzles([]);
+    setBuiltSig("");
+    setActive(0);
+    clearUrlBookQuery("/cross-word");
+    goTo(0, "how");
+    toast.info("Started a fresh Crossword book session.");
+  };
+
   return (
     <div className="container pb-4">
       <ToolHeader tool="crossword" />
+      <ActiveBookSessionBar
+        moduleKind="crossword"
+        activeBookId={sessionBookId}
+        hasContent={entries.length > 0 || puzzles.length > 0}
+        onSaveNow={handleManualSaveBook}
+        onSelectSavedBook={(id) => {
+          void loadSavedBook(id).then((saved) => {
+            if (saved) applyLoadedBookState(saved, "words");
+          });
+        }}
+        onStartFreshBook={handleStartFreshBook}
+        onJumpToCoverStep={usable.length > 0 ? () => goTo(4, "editor") : undefined}
+      />
       <Stepper steps={STEPS} current={step} maxReachable={maxReachable} onSelect={goTo} />
       <div className="pg-card pg-wizard-card">
         {step === 0 && <QuestionFlow flow={stage(0)} questions={wordsQs.map((q) => (q.key === "ai" || q.key === "ai-check" ? { ...q, toolbar: null } : q))} toolbar={<WordsLanguageToggle tool="crossword" />} />}
@@ -697,6 +824,23 @@ export default function CrossWordGenerator() {
             disabledReason={refit ? "Building crosswords inside the new shape. One moment…" : usable.length ? undefined : "Build at least one crossword first."}
             defaultAnswersPerPage={2}
             flow={stage(3)}
+          />
+        )}
+        {step === 4 && (
+          <BookCoverBridge
+            tool="crossword"
+            toolDefaults={{ title: bookCopy(lang).defaultTitle.crossword, subtitle: bookCopy(lang).defaultSubtitle.crossword }}
+            itemNoun="crossword"
+            itemCount={usable.length}
+            sectionCount={themes}
+            themes={[...new Set(usable.map((p) => p.theme || p.title).filter((x): x is string => !!x))]}
+            design={designApi.design}
+            items={() => ({ tool: "crossword", items: usable.map(toItem) })}
+            fileBase="crossword-book"
+            disabledReason={refit ? "Building crosswords inside the new shape. One moment…" : usable.length ? undefined : "Build at least one crossword first."}
+            defaultAnswersPerPage={2}
+            flow={stage(4)}
+            bookId={sessionBookId ?? undefined}
           />
         )}
       </div>

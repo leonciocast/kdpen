@@ -1,6 +1,14 @@
 "use client";
 import { plural } from "@/lib/plural";
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import ActiveBookSessionBar from "@/components/books/ActiveBookSessionBar";
+import {
+  clearUrlBookQuery,
+  hydrateToolGlobalsFromSavedBook,
+  readUrlBookQuery,
+  saveSudokuSessionBook,
+} from "@/components/books/toolSessionSync";
+import { loadSavedBook, setActiveBookId } from "@/lib/books/store";
 import { BsArrowRepeat, BsBarChartFill, BsEmojiSmile, BsEye, BsFire, BsGraphUpArrow, BsGrid3X3Gap, BsLightningCharge, BsSliders } from "react-icons/bs";
 import { ChoiceCards, FINISH, Question, QuestionFlow } from "@/components/ui/Flow";
 import { useStages } from "@/components/ui/useStages";
@@ -8,6 +16,7 @@ import { Panel, SubStep } from "@/components/ui/Panel";
 import { toast } from "react-toastify";
 import ToolHeader from "@/components/site/ToolHeader";
 import BookExport from "@/components/ui/BookExport";
+import BookCoverBridge from "@/components/cover/BookCoverBridge";
 import DesignStep from "@/components/ui/DesignStep";
 import ItemPager from "@/components/ui/ItemPager";
 import JobProgress from "@/components/ui/JobProgress";
@@ -28,7 +37,7 @@ import { useSudokuAi } from "@/components/ai/SudokuAi";
 import { WordsLanguageToggle, useWordsLanguage } from "@/components/ui/WordsLanguage";
 import { bookCopy } from "@/lib/bookCopy";
 
-const STEPS = [{ label: "Choose puzzles" }, { label: "Review & solution" }, { label: "Design" }, { label: "Export book" }];
+const STEPS = [{ label: "Choose puzzles" }, { label: "Review & solution" }, { label: "Design" }, { label: "Export book" }, { label: "Book cover" }];
 const DIFF_TEXT: Record<SudokuDifficulty, string> = {
   easy: "Plenty of numbers to start",
   medium: "A steady challenge",
@@ -59,6 +68,8 @@ export default function SudokuGenerator() {
   const [running, setRunning] = useState<{ progress: Progress | null; cancel: () => void } | null>(null);
   const designApi = useDesign("sudoku");
   const { lang } = useWordsLanguage("sudoku");
+  const [sessionBookId, setSessionBookId] = useState<string | null>(null);
+  const sessionBookIdRef = useRef<string | null>(null);
 
   const total = SUDOKU_DIFFICULTIES.reduce((n, d) => n + mix[d], 0);
   const setCount = (d: SudokuDifficulty, v: number) => {
@@ -264,10 +275,118 @@ export default function SudokuGenerator() {
     },
   ];
 
+  const setSdDesignFn = designApi.setDesign;
+  const goToRef = useRef(goTo);
+  useEffect(() => {
+    goToRef.current = goTo;
+  }, [goTo]);
+  useEffect(() => {
+    sessionBookIdRef.current = sessionBookId;
+  }, [sessionBookId]);
+
+  const applyLoadedBookState = useCallback(
+    (saved: Awaited<ReturnType<typeof loadSavedBook>>, stepParam?: string | null) => {
+      if (!saved || saved.interior.kind !== "sudoku") return;
+      hydrateToolGlobalsFromSavedBook("sudoku", saved);
+      setSdDesignFn(saved.design);
+      setMix(saved.interior.mix);
+      setPuzzles(saved.interior.puzzles);
+      setGenKey(JSON.stringify(saved.interior.mix));
+      setActive(0);
+      setSessionBookId(saved.id);
+      sessionBookIdRef.current = saved.id;
+
+      const hasPuzzles = saved.interior.puzzles.length > 0;
+      if (stepParam === "cover" || stepParam === "4") {
+        goToRef.current(hasPuzzles ? 4 : 0, hasPuzzles ? "editor" : "mix");
+      } else if (stepParam === "export" || stepParam === "3") {
+        goToRef.current(hasPuzzles ? 3 : 0);
+      } else if (stepParam === "design" || stepParam === "2") {
+        goToRef.current(hasPuzzles ? 2 : 0);
+      } else if (stepParam === "review" || stepParam === "1") {
+        goToRef.current(hasPuzzles ? 1 : 0, "review");
+      } else {
+        goToRef.current(hasPuzzles ? 1 : 0, hasPuzzles ? "review" : "counts");
+      }
+    },
+    [setSdDesignFn],
+  );
+
+  useEffect(() => {
+    let alive = true;
+    const { bookId, stepParam } = readUrlBookQuery();
+    if (bookId) {
+      void loadSavedBook(bookId).then((saved) => {
+        if (alive && saved) applyLoadedBookState(saved, stepParam);
+      });
+    }
+    return () => {
+      alive = false;
+    };
+  }, [applyLoadedBookState]);
+
+  useEffect(() => {
+    if (puzzles.length === 0) return;
+    const timer = window.setTimeout(() => {
+      void saveSudokuSessionBook({
+        existingId: sessionBookIdRef.current,
+        mix,
+        puzzles,
+        design: designApi.design,
+        lang,
+      }).then((saved) => {
+        if (sessionBookIdRef.current !== saved.id) {
+          sessionBookIdRef.current = saved.id;
+          setSessionBookId(saved.id);
+        }
+      });
+    }, 420);
+    return () => window.clearTimeout(timer);
+  }, [designApi.design, lang, mix, puzzles]);
+
+  const handleManualSaveBook = () => {
+    void saveSudokuSessionBook({
+      existingId: sessionBookIdRef.current,
+      mix,
+      puzzles,
+      design: designApi.design,
+      lang,
+    }).then((saved) => {
+      sessionBookIdRef.current = saved.id;
+      setSessionBookId(saved.id);
+      toast.success(`Saved "${saved.frontMatter.title}" to My Books.`);
+    });
+  };
+
+  const handleStartFreshBook = () => {
+    sessionBookIdRef.current = null;
+    setSessionBookId(null);
+    setActiveBookId("sudoku", null);
+    setPuzzles([]);
+    setGenKey("");
+    setActive(0);
+    clearUrlBookQuery("/sudoku");
+    goTo(0, "mix");
+    toast.info("Started a fresh Sudoku book session.");
+  };
+
   return (
     <div className="container pb-4">
       <ToolHeader tool="sudoku" />
-      <Stepper steps={STEPS} current={step} maxReachable={puzzles.length ? 3 : 0} onSelect={goTo} />
+      <ActiveBookSessionBar
+        moduleKind="sudoku"
+        activeBookId={sessionBookId}
+        hasContent={puzzles.length > 0}
+        onSaveNow={handleManualSaveBook}
+        onSelectSavedBook={(id) => {
+          void loadSavedBook(id).then((saved) => {
+            if (saved) applyLoadedBookState(saved, "review");
+          });
+        }}
+        onStartFreshBook={handleStartFreshBook}
+        onJumpToCoverStep={puzzles.length > 0 ? () => goTo(4, "editor") : undefined}
+      />
+      <Stepper steps={STEPS} current={step} maxReachable={puzzles.length ? 4 : 0} onSelect={goTo} />
       <div className="pg-card pg-wizard-card">
         {step === 0 && <QuestionFlow flow={stage(0)} questions={chooseQs.map((q) => (q.key === "ai" || q.key === "ai-check" ? { ...q, toolbar: null } : q))} toolbar={<WordsLanguageToggle tool="sudoku" />} />}
         {step === 1 && <QuestionFlow flow={stage(1)} questions={reviewQs} toolbar={<WordsLanguageToggle tool="sudoku" />} />}
@@ -286,6 +405,22 @@ export default function SudokuGenerator() {
             perPageChoice
             defaultAnswersPerPage={6}
             flow={stage(3)}
+          />
+        )}
+        {step === 4 && (
+          <BookCoverBridge
+            tool="sudoku"
+            toolDefaults={{ title: bookCopy(lang).defaultTitle.sudoku, subtitle: subtitle || bookCopy(lang).defaultSubtitle.sudoku }}
+            itemNoun="puzzle"
+            itemCount={puzzles.length}
+            sectionCount={Math.max(0, levels - 1)}
+            design={designApi.design}
+            items={() => ({ tool: "sudoku", items: withShapes(designApi.design, puzzles) })}
+            fileBase="sudoku-book"
+            disabledReason={puzzles.length ? undefined : "Generate puzzles first."}
+            defaultAnswersPerPage={6}
+            flow={stage(4)}
+            bookId={sessionBookId ?? undefined}
           />
         )}
       </div>

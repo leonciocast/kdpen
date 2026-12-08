@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { BsArrowRight, BsCheckCircleFill, BsGrid3X3Gap, BsPuzzle, BsSearch, BsFilePdf, BsPencilSquare, BsListCheck } from "react-icons/bs";
+import { BsArrowRight, BsCheckCircleFill, BsGrid3X3Gap, BsPuzzle, BsSearch, BsFilePdf, BsPencilSquare, BsListCheck, BsCollection, BsPalette } from "react-icons/bs";
+import HomeSavedBooksShelf from "@/components/books/HomeSavedBooksShelf";
 
 const tools = [
   {
@@ -39,11 +40,16 @@ export default function Home() {
           <Link href="/word-search" className="btn btn-primary btn-lg">
             Start a word search <BsArrowRight />
           </Link>
-          <a href="#tools" className="btn btn-light btn-lg">
-            See all tools
-          </a>
+          <Link href="/books" className="btn btn-outline-primary btn-lg">
+            <BsCollection /> My Books
+          </Link>
+          <Link href="/cover-studio" className="btn btn-light btn-lg">
+            <BsPalette /> Cover Studio
+          </Link>
         </div>
       </section>
+
+      <HomeSavedBooksShelf />
 
       <section id="tools" aria-labelledby="tools-title" className="mb-5">
         <h2 id="tools-title" className="h5 fw-bold mb-3 text-center pg-tools-title">

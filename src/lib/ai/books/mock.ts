@@ -112,6 +112,33 @@ export function mockBookLlm(job: Job, opts: { delayMs?: number; badClueEvery?: n
               description: "A themed sudoku book with clear grids and every solution at the back.",
             };
         break;
+      case "cover_copy":
+        input = spanish(r.prompt)
+          ? {
+              kicker: "EDICIÓN LETRA GRANDE · FÁCIL DE LEER",
+              backHeadline: "Disfruta de horas de calma y entretenimiento sin pantallas",
+              backBlurb: "Cuadrículas amplias, limpias y cuidadas para relajar la mente y disfrutar cada página a tu ritmo.",
+              backBullets: [
+                "Pasatiempos originales con temas variados",
+                "Letra grande y clara para leer sin esfuerzo",
+                "Soluciones completas incluidas al final",
+                "Un regalo pensado para amantes de los pasatiempos",
+              ],
+              artSubject: "cozy autumn leaves warm teacup and notebook illustration",
+            }
+          : {
+              kicker: "LARGE PRINT EDITION · EASY ON THE EYES",
+              backHeadline: "Unwind with hours of relaxing, screen-free puzzle fun",
+              backBlurb: "Spacious, high-contrast grids crafted so every page feels calm, clear, and rewarding from start to finish.",
+              backBullets: [
+                "Thoughtfully themed puzzles for smooth solving",
+                "Generous large-print lettering with room to write",
+                "Complete answer keys included at the back",
+                "A wonderful gift for puzzle lovers and travelers",
+              ],
+              artSubject: "cozy autumn leaves warm teacup and notebook illustration",
+            };
+        break;
       default:
         input = {};
     }

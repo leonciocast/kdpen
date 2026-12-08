@@ -1,0 +1,86 @@
+[
+  {
+    "id": "autumn-harvest",
+    "width": 1024,
+    "height": 683,
+    "kb": 129.9
+  },
+  {
+    "id": "botanical-garden",
+    "width": 960,
+    "height": 640,
+    "kb": 77.3
+  },
+  {
+    "id": "coastal-travel",
+    "width": 1000,
+    "height": 636,
+    "kb": 194.4
+  },
+  {
+    "id": "cozy-cottage",
+    "width": 1920,
+    "height": 1626,
+    "kb": 1373.1
+  },
+  {
+    "id": "classic-library",
+    "width": 2100,
+    "height": 2550,
+    "kb": 75.1
+  },
+  {
+    "id": "mystery-noir",
+    "width": 1734,
+    "height": 2400,
+    "kb": 1017.4
+  },
+  {
+    "id": "celestial-night",
+    "width": 1563,
+    "height": 1590,
+    "kb": 125.5
+  },
+  {
+    "id": "sudoku-zen",
+    "width": 1920,
+    "height": 1280,
+    "kb": 174.2
+  },
+  {
+    "id": "crossword-cafe",
+    "width": 1920,
+    "height": 1080,
+    "kb": 96.5
+  },
+  {
+    "id": "sunny-citrus",
+    "width": 1920,
+    "height": 1440,
+    "kb": 925.0
+  },
+  {
+    "id": "playful-animals",
+    "width": 960,
+    "height": 1280,
+    "kb": 79.4
+  },
+  {
+    "id": "retro-nostalgia",
+    "width": 1600,
+    "height": 2400,
+    "kb": 1363.1
+  },
+  {
+    "id": "oak-desk",
+    "width": 2100,
+    "height": 2550,
+    "kb": 259.1
+  },
+  {
+    "id": "watercolor-floral",
+    "width": 1920,
+    "height": 1440,
+    "kb": 873.5
+  }
+]

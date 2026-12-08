@@ -1,11 +1,20 @@
 "use client";
 import { plural } from "@/lib/plural";
-import React, { useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useWordSearchType } from "./WordSearchType";
 import MysteryWordSearch from "@/components/mystery/MysteryWordSearch";
 import { toast } from "react-toastify";
 import ToolHeader from "@/components/site/ToolHeader";
+import ActiveBookSessionBar from "@/components/books/ActiveBookSessionBar";
+import {
+  clearUrlBookQuery,
+  hydrateToolGlobalsFromSavedBook,
+  readUrlBookQuery,
+  saveWordSearchSessionBook,
+} from "@/components/books/toolSessionSync";
+import { loadSavedBook, setActiveBookId } from "@/lib/books/store";
 import BookExport from "@/components/ui/BookExport";
+import BookCoverBridge from "@/components/cover/BookCoverBridge";
 import DesignStep from "@/components/ui/DesignStep";
 import { useDesign } from "@/components/ui/useDesign";
 import { Stepper } from "@/components/ui/Wizard";
@@ -34,7 +43,7 @@ import StepPlace from "./StepPlace";
 import StepReview from "./StepReview";
 import { PuzzleModel, SAMPLE_WORDS, WordEntry, listedWords } from "./model";
 
-const STEPS = [{ label: "Add words" }, { label: "Puzzle settings" }, { label: "Place words" }, { label: "Review & solution" }, { label: "Design" }, { label: "Export book" }];
+const STEPS = [{ label: "Add words" }, { label: "Puzzle settings" }, { label: "Place words" }, { label: "Review & solution" }, { label: "Design" }, { label: "Export book" }, { label: "Book cover" }];
 
 const sampleCache = new Map<string, BookPuzzle>();
 function samplePuzzle(i: number, shape: ShapeKey): BookPuzzle {
@@ -90,6 +99,8 @@ function ClassicWordSearch() {
   const rawDesignApi = useDesign("word-search");
   const idRef = useRef(1);
   const [refit, setRefit] = useState<{ progress: Progress | null; cancel: () => void } | null>(null);
+  const [sessionBookId, setSessionBookId] = useState<string | null>(null);
+  const sessionBookIdRef = useRef<string | null>(null);
 
   const { lang } = useWordsLanguage("word-search");
   const preset = presetFor(settings.difficulty);
@@ -273,14 +284,130 @@ function ClassicWordSearch() {
   };
 
   const planList = useMemo(() => puzzles.map((p) => ({ title: p.title, theme: p.theme })), [puzzles]);
-  const maxReachable = entries.length === 0 ? 0 : finished.length === 0 ? 2 : 5;
+  const maxReachable = entries.length === 0 ? 0 : finished.length === 0 ? 2 : 6;
   const exportThemes = useMemo(() => new Set(finished.map((p) => p.theme).filter(Boolean)).size, [finished]);
 
   const { step, goTo, flow } = useStages(STEPS.length);
+  const setDesignFn = rawDesignApi.setDesign;
+  const goToRef = useRef(goTo);
+  useEffect(() => {
+    goToRef.current = goTo;
+  }, [goTo]);
+  useEffect(() => {
+    sessionBookIdRef.current = sessionBookId;
+  }, [sessionBookId]);
+
+  const applyLoadedBookState = useCallback(
+    (saved: Awaited<ReturnType<typeof loadSavedBook>>, stepParam?: string | null) => {
+      if (!saved || saved.interior.kind !== "word-search") return;
+      hydrateToolGlobalsFromSavedBook("word-search", saved);
+      setDesignFn(saved.design);
+      setEntries(saved.interior.entries);
+      setSettings(saved.interior.settings);
+      setPuzzles(saved.interior.puzzles);
+      idRef.current = saved.interior.puzzles.reduce((m, p) => Math.max(m, p.id), 0) + 1;
+      const loadedSig = `${JSON.stringify(saved.interior.settings)}|${saved.lang}|${saved.interior.entries.length}|${saved.interior.entries.map((e) => e.word + (e.theme ?? "")).join("\u0001")}`;
+      setSignature(loadedSig);
+      setActive(0);
+      setSessionBookId(saved.id);
+      sessionBookIdRef.current = saved.id;
+
+      const hasFinished = saved.interior.puzzles.some((p) => p.grid);
+      if (stepParam === "cover" || stepParam === "6") {
+        goToRef.current(hasFinished ? 6 : 0, hasFinished ? "editor" : "list");
+      } else if (stepParam === "export" || stepParam === "5") {
+        goToRef.current(hasFinished ? 5 : 0);
+      } else if (stepParam === "design" || stepParam === "4") {
+        goToRef.current(hasFinished ? 4 : 0);
+      } else if (stepParam === "review" || stepParam === "3") {
+        goToRef.current(hasFinished ? 3 : 0);
+      } else {
+        goToRef.current(0, saved.interior.entries.length > 0 ? "list" : "how");
+      }
+    },
+    [setDesignFn],
+  );
+
+  // Hydrate when opened with ?bookId=<id>&step=...
+  useEffect(() => {
+    let alive = true;
+    const { bookId, stepParam } = readUrlBookQuery();
+    if (bookId) {
+      void loadSavedBook(bookId).then((saved) => {
+        if (alive && saved) applyLoadedBookState(saved, stepParam);
+      });
+    }
+    return () => {
+      alive = false;
+    };
+  }, [applyLoadedBookState]);
+
+  // Auto-save active book session whenever puzzles are generated or modified
+  useEffect(() => {
+    if (finished.length === 0 && !sessionBookIdRef.current) return;
+    if (entries.length === 0 && finished.length === 0) return;
+    const timer = window.setTimeout(() => {
+      void saveWordSearchSessionBook({
+        existingId: sessionBookIdRef.current,
+        entries,
+        settings,
+        puzzles,
+        design: rawDesignApi.design,
+        lang,
+      }).then((saved) => {
+        if (sessionBookIdRef.current !== saved.id) {
+          sessionBookIdRef.current = saved.id;
+          setSessionBookId(saved.id);
+        }
+      });
+    }, 420);
+    return () => window.clearTimeout(timer);
+  }, [entries, finished.length, lang, puzzles, rawDesignApi.design, settings]);
+
+  const handleManualSaveBook = () => {
+    void saveWordSearchSessionBook({
+      existingId: sessionBookIdRef.current,
+      entries,
+      settings,
+      puzzles,
+      design: rawDesignApi.design,
+      lang,
+    }).then((saved) => {
+      sessionBookIdRef.current = saved.id;
+      setSessionBookId(saved.id);
+      toast.success(`Saved "${saved.frontMatter.title}" to My Books.`);
+    });
+  };
+
+  const handleStartFreshBook = () => {
+    sessionBookIdRef.current = null;
+    setSessionBookId(null);
+    setActiveBookId("word-search", null);
+    setEntries([]);
+    setPuzzles([]);
+    setSignature("");
+    setActive(0);
+    clearUrlBookQuery("/word-search");
+    goTo(0, "how");
+    toast.info("Started a fresh Word Search book session.");
+  };
 
   return (
     <div className="container pb-4">
       <ToolHeader tool="word-search" />
+      <ActiveBookSessionBar
+        moduleKind="word-search"
+        activeBookId={sessionBookId}
+        hasContent={entries.length > 0 || puzzles.length > 0}
+        onSaveNow={handleManualSaveBook}
+        onSelectSavedBook={(id) => {
+          void loadSavedBook(id).then((saved) => {
+            if (saved) applyLoadedBookState(saved, "words");
+          });
+        }}
+        onStartFreshBook={handleStartFreshBook}
+        onJumpToCoverStep={finished.length > 0 ? () => goTo(6, "editor") : undefined}
+      />
       <Stepper steps={STEPS} current={step} maxReachable={maxReachable} onSelect={goTo} />
       <div className="pg-card pg-wizard-card">
         <>
@@ -303,6 +430,22 @@ function ClassicWordSearch() {
               fileBase="word-search-book"
               disabledReason={refit ? "Fitting puzzles into the new shape. One moment…" : finished.length ? undefined : "Finish at least one puzzle first."}
               flow={flow(5)}
+            />
+          )}
+          {step === 6 && (
+            <BookCoverBridge
+              tool="word-search"
+              toolDefaults={{ title: bookCopy(lang).defaultTitle["word-search"], subtitle: bookCopy(lang).defaultSubtitle["word-search"] }}
+              itemNoun="puzzle"
+              itemCount={finished.length}
+              sectionCount={exportThemes}
+              themes={[...new Set(finished.map((p) => p.theme || p.title).filter((t): t is string => !!t))]}
+              design={designApi.design}
+              items={() => ({ tool: "word-search", items: finished.map(toBook) })}
+              fileBase="word-search-book"
+              disabledReason={refit ? "Fitting puzzles into the new shape. One moment…" : finished.length ? undefined : "Finish at least one puzzle first."}
+              flow={flow(6)}
+              bookId={sessionBookId ?? undefined}
             />
           )}
         </>

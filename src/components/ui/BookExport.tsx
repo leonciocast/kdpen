@@ -1,7 +1,9 @@
 "use client";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { BsBook, BsBoxArrowUpRight, BsCheckCircleFill, BsDownload, BsEye, BsFilePdf } from "react-icons/bs";
+import { BsArrowRight, BsBook, BsBoxArrowUpRight, BsCheckCircleFill, BsDownload, BsEye, BsFilePdf, BsPalette } from "react-icons/bs";
 import { Panel } from "./Panel";
+import { recordCoverInteriorSnapshot } from "@/components/cover/BookCoverBridge";
+import { getActiveBookId, updateSavedBookDetails } from "@/lib/books/store";
 import { toast } from "react-toastify";
 import { FrontMatter } from "@/lib/print/frontMatter";
 import { TRIM_SIZES, TrimKey, insideMargin } from "@/lib/print/kdp";
@@ -168,6 +170,37 @@ export default function BookExport({ tool, toolDefaults, itemNoun, itemCount, se
     return { type: "build", settings, volumes: plan.ranges, fileBase, ...(canArrange ? { slots: desc.resolved.slots } : {}), ...items() } as Job;
   };
   const pageTotal = canArrange ? desc.pages.length : single;
+
+  useEffect(() => {
+    const builtPages =
+      files.length > 0
+        ? files.map((f) => f.pages)
+        : plan.pages.length > 0
+          ? plan.ranges.length > 1
+            ? plan.pages
+            : [pageTotal]
+          : [];
+    if (builtPages.length > 0 && builtPages[0] > 0) {
+      recordCoverInteriorSnapshot(tool, { trim, volumePages: builtPages });
+      const activeId = getActiveBookId(tool);
+      if (activeId) {
+        const timer = window.setTimeout(() => {
+          void updateSavedBookDetails(activeId, {
+            title: fm.title,
+            subtitle: fm.subtitle,
+            author: fm.author,
+            imprint: fm.imprint,
+            isbn: fm.isbn,
+            dedication: fm.dedication,
+            trim,
+            pageCount: builtPages[0],
+            lang,
+          });
+        }, 350);
+        return () => window.clearTimeout(timer);
+      }
+    }
+  }, [files, fm.author, fm.dedication, fm.imprint, fm.isbn, fm.subtitle, fm.title, lang, pageTotal, plan.pages, plan.ranges.length, tool, trim]);
 
   const build = async () => {
     clearFiles();
@@ -529,6 +562,24 @@ export default function BookExport({ tool, toolDefaults, itemNoun, itemCount, se
                   <div className="form-text">To print at home, open the PDF and use your browser&apos;s print button.</div>
                 </div>
               )}
+
+              <div className="pg-cover-handoff mt-3 pt-3 border-top d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <div className="small">
+                  <strong className="d-block text-dark">Need the matching Amazon KDP paperback cover?</strong>
+                  <span className="text-muted">
+                    Auto-sized to {t.width}&quot; × {t.height}&quot; ({volumes > 1 ? `${volumes} volumes` : `${pageTotal.toLocaleString()} pages`}) with suggested designs &amp; full image editor.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className={`btn ${files.length ? "btn-primary" : "btn-outline-primary"}`}
+                  disabled={!!blocked || volumes === 0}
+                  onClick={() => flow.onFinish()}
+                  data-testid="open-kdp-cover"
+                >
+                  <BsPalette /> Create matching KDP cover <BsArrowRight />
+                </button>
+              </div>
       </Panel>
       </>
     ),

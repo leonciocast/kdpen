@@ -61,7 +61,10 @@ export function limitsFromEnv(env: NodeJS.ProcessEnv = process.env): MeterLimits
 
 export function usageDir(env: NodeJS.ProcessEnv = process.env): string {
   if (env.AI_USAGE_DIR?.trim()) return env.AI_USAGE_DIR.trim();
-  return env.NODE_ENV === "production" ? "/var/www/puzzles-web/shared/ai-usage" : path.join(os.tmpdir(), "kdpen-ai-usage");
+  if (env.NODE_ENV === "production" && fs.existsSync("/var/www/puzzles-web")) {
+    return "/var/www/puzzles-web/shared/ai-usage";
+  }
+  return path.join(os.tmpdir(), "kdpen-ai-usage");
 }
 
 /** Members are stored by a hash of their Booktol id (Cognito `sub`), never the raw id or email. */

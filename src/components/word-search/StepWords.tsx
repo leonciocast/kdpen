@@ -42,6 +42,9 @@ export default function StepWords({ entries, setEntries, flow, wordsPerPuzzle = 
   const [input, setInput] = useState("");
   const [theme, setTheme] = useState("");
   const [query, setQuery] = useState("");
+  const [themeFilter, setThemeFilter] = useState<string>("");
+  const [renamingTheme, setRenamingTheme] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState("");
   const [mode, setMode] = useState<Mode>(flow.sub === "upload" ? "upload" : flow.sub === "type" || flow.sub === "theme" ? "type" : flow.sub === "ai" || flow.sub === "ai-check" ? "ai" : "paste");
   const [picked, setPicked] = useState<Mode | null>(null);
   const [pasted, setPasted] = useState("");
@@ -372,6 +375,93 @@ export default function StepWords({ entries, setEntries, flow, wordsPerPuzzle = 
           </div>
         ) : (
           <>
+            {(() => {
+              const distinctThemes = Array.from(new Set(entries.map((e) => (e.theme ?? "").trim()).filter(Boolean)));
+              if (!distinctThemes.length) return null;
+              return (
+                <div className="mb-2 d-flex flex-wrap align-items-center gap-1" data-testid="stepwords-theme-bar">
+                  <button
+                    type="button"
+                    className={`bt-theme-chip ${themeFilter === "" ? "border-primary text-primary" : ""}`}
+                    onClick={() => setThemeFilter("")}
+                  >
+                    All themes ({entries.length})
+                  </button>
+                  {distinctThemes.map((th) => {
+                    const cnt = entries.filter((e) => (e.theme ?? "").trim() === th).length;
+                    const active = themeFilter === th;
+                    return (
+                      <button
+                        key={th}
+                        type="button"
+                        className={`bt-theme-chip ${active ? "border-primary text-primary" : ""}`}
+                        onClick={() => setThemeFilter(active ? "" : th)}
+                      >
+                        {th} ({cnt})
+                      </button>
+                    );
+                  })}
+                  {themeFilter && renamingTheme !== themeFilter && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-light btn-sm py-0 px-2 ms-auto"
+                        onClick={() => {
+                          setRenamingTheme(themeFilter);
+                          setRenameText(themeFilter);
+                        }}
+                      >
+                        Rename &ldquo;{themeFilter}&rdquo;
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm text-danger py-0 px-2"
+                        onClick={() => {
+                          setEntries((prev) => prev.filter((e) => (e.theme ?? "").trim() !== themeFilter));
+                          setThemeFilter("");
+                        }}
+                      >
+                        Remove theme
+                      </button>
+                    </>
+                  )}
+                  {renamingTheme && (
+                    <div className="d-flex align-items-center gap-1 ms-auto">
+                      <input
+                        className="form-control form-control-sm"
+                        style={{ width: 170 }}
+                        value={renameText}
+                        onChange={(e) => setRenameText(e.target.value)}
+                        aria-label="New theme name"
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm py-0 px-2"
+                        onClick={() => {
+                          const clean = tidySpaces(renameText);
+                          if (clean && clean !== renamingTheme) {
+                            setEntries((prev) =>
+                              prev.map((e) => ((e.theme ?? "").trim() === renamingTheme ? { ...e, theme: clean } : e)),
+                            );
+                            setThemeFilter(clean);
+                          }
+                          setRenamingTheme(null);
+                        }}
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-light btn-sm py-0 px-2"
+                        onClick={() => setRenamingTheme(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
             {entries.length > 12 && (
               <div className="input-group input-group-sm mb-2">
                 <span className="input-group-text">
@@ -381,7 +471,10 @@ export default function StepWords({ entries, setEntries, flow, wordsPerPuzzle = 
               </div>
             )}
             <div className="pg-list pg-list-tall" data-testid="word-list">
-              {filtered.slice(0, SHOW).map((e) => (
+              {filtered
+                .filter((e) => !themeFilter || (e.theme ?? "").trim() === themeFilter)
+                .slice(0, SHOW)
+                .map((e) => (
                 <div className="pg-list-row" key={`${e.i}:${e.word}`}>
                   <span className="pg-num">{e.i + 1}</span>
                   <span className="flex-grow-1 fw-semibold">

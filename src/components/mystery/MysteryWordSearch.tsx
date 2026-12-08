@@ -4,6 +4,7 @@ import { BsBuilding, BsCheck2Circle, BsChevronLeft, BsChevronRight, BsClipboardC
 import { toast } from "react-toastify";
 import PageHeader from "@/components/ui/PageHeader";
 import BookExport from "@/components/ui/BookExport";
+import BookCoverBridge from "@/components/cover/BookCoverBridge";
 import DesignStep from "@/components/ui/DesignStep";
 import { useDesign } from "@/components/ui/useDesign";
 import { Stepper } from "@/components/ui/Wizard";
@@ -44,7 +45,7 @@ const readJson = <T,>(k: string, d: T): T => {
   }
 };
 
-const STEPS = [{ label: "Cases" }, { label: "Mystery settings" }, { label: "Build & check" }, { label: "Design" }, { label: "Export book" }];
+const STEPS = [{ label: "Cases" }, { label: "Mystery settings" }, { label: "Build & check" }, { label: "Design" }, { label: "Export book" }, { label: "Book cover" }];
 
 export const MYSTERY_NAME = "Murder Mystery Word Search";
 type Source = "ai" | "starter" | "paste" | "theme";
@@ -799,7 +800,7 @@ export default function MysteryWordSearch({ onChangeType }: { onChangeType: () =
   const squared = result && fresh ? result.warnings.filter((w) => w.includes("uses a square grid")).length : 0;
   const shapeStatus = running && step === 3 ? <span data-testid="reshape-progress">Fitting your cases into the new shape{running.progress ? `: ${running.progress.done} of ${running.progress.total}` : "…"}</span> : cases.length ? <span data-testid="reshape-done">Cases use: {planSummary(rawDesign.design, "mystery", cases.length)}. Every message still fits exactly.{squared ? ` ${plural(squared, "case")} kept a square grid: ${squared === 1 ? "its" : "their"} evidence doesn't fit the shape.` : ""}</span> : null;
   const planList = useMemo(() => (plan?.cases ?? []).map((c) => ({ title: c.title })), [plan]);
-  const maxReachable = !plan ? 0 : !fresh ? 2 : 4;
+  const maxReachable = !plan ? 0 : !fresh ? 2 : 5;
   // Book preview names: the Case Board and Case Closed pages aren't case files.
   const items = result?.items;
   const naming = useMemo(
@@ -860,6 +861,22 @@ export default function MysteryWordSearch({ onChangeType }: { onChangeType: () =
             defaultAnswersPerPage={4}
             disabledReason={running ? "Fitting the cases into the new shape. One moment…" : fresh ? undefined : "Build the cases first (step 3)."}
             flow={flow0(4)}
+          />
+        )}
+        {step === 5 && (
+          <BookCoverBridge
+            tool="mystery"
+            toolDefaults={{ title: "Murder Mystery Word Search", subtitle: `${caseCount} Detective Cases to Solve` }}
+            itemNoun="case page"
+            itemCount={fresh ? result!.items.length : 0}
+            sectionCount={sections}
+            themes={cases.map((c) => c.title)}
+            design={designApi.design}
+            items={() => ({ tool: "mystery", items: result!.items, style: settings.style })}
+            fileBase="murder-mystery-word-search"
+            defaultAnswersPerPage={4}
+            disabledReason={running ? "Fitting the cases into the new shape. One moment…" : fresh ? undefined : "Build the cases first (step 3)."}
+            flow={flow0(5)}
           />
         )}
       </div>
