@@ -192,7 +192,7 @@ export async function exportKdpCoverFiles(
     };
   }
 
-  await ensureBrowserCoverFontsLoaded();
+  await ensureBrowserCoverFontsLoaded(doc);
   const [loadedImages, fontData] = await Promise.all([
     preloadDocumentImages(doc),
     fetchFonts(filesForCoverFonts(coverFontKeys(doc))).catch(() => undefined),

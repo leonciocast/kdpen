@@ -2,6 +2,7 @@ import type { PuzzleModel, WordEntry } from "@/components/word-search/model";
 import type { WsSettings } from "@/components/word-search/StepSettings";
 import type {
   CoverCopyFields,
+  CoverDesignPage,
   CoverDocument,
   PaperStockKey,
   SamplePuzzleSnapshot,
@@ -89,6 +90,9 @@ export interface SavedBookCoverState {
   selectedPresetId: string;
   copy: CoverCopyFields;
   doc: CoverDocument;
+  /** Alternative cover sample pages (Adobe Express-style). `doc` always mirrors the active page. */
+  pages?: CoverDesignPage[];
+  activePageId?: string;
   updatedAt: string;
 }
 

@@ -43,7 +43,7 @@ export default function BookCoverThumbnail({
       });
       const spec = makeKdpCoverSpec(book.trim, book.pageCount, cover.paperStock);
       const [, imgs] = await Promise.all([
-        ensureBrowserCoverFontsLoaded(),
+        ensureBrowserCoverFontsLoaded(cover.doc),
         preloadDocumentImages(cover.doc),
       ]);
       if (!alive || !canvasRef.current) return;

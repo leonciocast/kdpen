@@ -69,6 +69,7 @@ import {
   type UniversalGradientKind,
 } from "@/lib/cover/gradients";
 import GradientStopEditor from "./GradientStopEditor";
+import FontFamilyPicker from "./FontFamilyPicker";
 import { COVER_PALETTES, type CoverPalettePreset } from "@/lib/cover/palettes";
 import {
   PROP_COLOR_THEMES,
@@ -94,6 +95,7 @@ import {
 import {
   defaultPuzzlePropColors,
   ensureBrowserCoverFontsLoaded,
+  ensureCoverFontsLoaded,
   isPuzzleVectorShape,
   loadCoverImageElement,
   preloadDocumentImages,
@@ -126,6 +128,7 @@ import type {
   CoverBookContext,
   CoverBorderDecor,
   CoverCopyFields,
+  CoverDesignPage,
   CoverDocument,
   CoverGradientStop,
   CoverIllustrationMotif,
@@ -154,7 +157,7 @@ import type {
 type EditorViewMode = "front" | "spread" | "back" | "thumbnail";
 type StudioTool = "designs" | "text" | "shapes" | "vectors" | "puzzles" | "images" | "colors" | "layers";
 type DrawToolMode = "none" | "line" | "pen" | "freehand";
-type TextSubTab = "spacing" | "effects" | "tiles";
+type TextSubTab = "edit" | "spacing" | "effects" | "tiles";
 type ImageSubTab = "stock" | "cutouts" | "upload";
 type BgSubTab = "presets" | "colors" | "fx" | "photo";
 
@@ -639,6 +642,25 @@ function toTitleCaseWords(s: string): string {
   return s.replace(/\S+/g, (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
 }
 
+/** Fonts tailored to the selected text's role and the book type (Adobe Express "Tailored for your design"). */
+function recommendedFontsForLayer(layer: CoverTextLayer, tool: CoverBookContext["tool"]): CoverFontKey[] {
+  const role = layer.role ?? "custom";
+  let picks: CoverFontKey[];
+  if (role === "front-title" || role === "front-title-accent" || role === "spine-title" || layer.fontSizePt >= 30) {
+    picks =
+      tool === "mystery"
+        ? ["specialElite", "blackOps", "rye", "condensed", "bevan", "staatliches"]
+        : ["poster", "archivoBlack", "luckiestGuy", "condensed", "titanOne", "bungee"];
+  } else if (role === "front-kicker") {
+    picks = ["script", "greatVibes", "kaushan", "satisfy", "vintageScript", "courgette"];
+  } else if (role === "back-body" || role === "back-bullets" || layer.fontSizePt <= 15) {
+    picks = ["legible", "display", "sans", "serif", "prata", "russoOne"];
+  } else {
+    picks = ["display", "francoisOne", "dmSerif", "editorial", "passionOne", "patuaOne"];
+  }
+  return picks.filter((k) => COVER_FONTS[k]);
+}
+
 function makeLayerId(prefix: string) {
   return `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -740,7 +762,7 @@ function MiniSuggestionThumb({
   useEffect(() => {
     let alive = true;
     void Promise.all([
-      ensureBrowserCoverFontsLoaded(),
+      ensureBrowserCoverFontsLoaded(suggestion.doc),
       preloadDocumentImages(suggestion.doc),
     ]).then(([, imgs]) => {
       if (!alive || !ref.current) return;
@@ -770,6 +792,76 @@ interface Props {
   onUpdateCopy?: (nextCopy: CoverCopyFields) => void;
   onBackStep?: () => void;
   onJumpToExport?: () => void;
+  /** Adobe Express-style cover sample pages (alternative designs for the same book). */
+  pages?: CoverDesignPage[];
+  activePageId?: string;
+  onSelectPage?: (id: string) => void;
+  onAddPage?: (doc: CoverDocument, name?: string) => void;
+  onDeletePage?: (id: string) => void;
+  onRenamePage?: (id: string, name: string) => void;
+  onMovePage?: (id: string, dir: -1 | 1) => void;
+}
+
+/** Live front-cover thumbnail for the pages strip & grid (debounced so typing stays smooth). */
+function PageThumb({
+  doc,
+  spec,
+  samples,
+  pxPerIn,
+}: {
+  doc: CoverDocument;
+  spec: KdpCoverSpec;
+  samples: CoverBookContext["samplePuzzles"];
+  pxPerIn: number;
+}) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const t = window.setTimeout(() => {
+      void Promise.all([ensureBrowserCoverFontsLoaded(doc), preloadDocumentImages(doc)]).then(([, imgs]) => {
+        if (!alive || !ref.current) return;
+        renderCoverToCanvas(ref.current, doc, spec, {
+          pxPerIn,
+          samples,
+          loadedImages: imgs,
+          frontOnly: true,
+        });
+      });
+    }, 260);
+    return () => {
+      alive = false;
+      window.clearTimeout(t);
+    };
+  }, [doc, pxPerIn, samples, spec]);
+  return <canvas ref={ref} className="pg-ae-page-canvas" />;
+}
+
+function makeBlankCoverDoc(base: CoverDocument): CoverDocument {
+  return {
+    ...base,
+    id: makeLayerId("doc"),
+    presetId: "blank-page",
+    presetName: "Blank cover",
+    background: {
+      mode: "solid",
+      primaryColor: "#ffffff",
+      secondaryColor: "#f1f5f9",
+      accentColor: base.background.accentColor || "#f59e0b",
+      angleDeg: 135,
+      pattern: "none",
+      patternOpacity: 0,
+      lightEffect: "none",
+      borderDecor: "none",
+      vignetteStrength: 0,
+    },
+    layers: [],
+  };
+}
+
+function cloneCoverDoc(base: CoverDocument): CoverDocument {
+  const copy: CoverDocument =
+    typeof structuredClone === "function" ? structuredClone(base) : (JSON.parse(JSON.stringify(base)) as CoverDocument);
+  return { ...copy, id: makeLayerId("doc") };
 }
 
 export default function CoverEditor({
@@ -784,6 +876,13 @@ export default function CoverEditor({
   onUpdateCopy,
   onBackStep,
   onJumpToExport,
+  pages = [],
+  activePageId,
+  onSelectPage,
+  onAddPage,
+  onDeletePage,
+  onRenamePage,
+  onMovePage,
 }: Props) {
   const [viewMode, setViewMode] = useState<EditorViewMode>("front");
   const [zoomFactor, setZoomFactor] = useState<number>(1);
@@ -797,7 +896,7 @@ export default function CoverEditor({
   const [vectorSearch, setVectorSearch] = useState<string>("");
   const [propCategory, setPropCategory] = useState<PuzzlePropCategory>("all");
   const [propSearch, setPropSearch] = useState<string>("");
-  const [textSubTab, setTextSubTab] = useState<TextSubTab>("spacing");
+  const [textSubTab, setTextSubTab] = useState<TextSubTab>("edit");
   const [imageSubTab, setImageSubTab] = useState<ImageSubTab>("stock");
   const [stockQuery, setStockQuery] = useState<string>("");
   const [stockBusy, setStockBusy] = useState<boolean>(false);
@@ -849,6 +948,11 @@ export default function CoverEditor({
   } | null>(null);
   const [liveHud, setLiveHud] = useState<string | null>(null);
   const [isDropOver, setIsDropOver] = useState<boolean>(false);
+  const [pageMenuId, setPageMenuId] = useState<string | null>(null);
+  const [pageMenuPos, setPageMenuPos] = useState<{ left: number; bottom: number }>({ left: 0, bottom: 0 });
+  const [addPageMenuOpen, setAddPageMenuOpen] = useState<boolean>(false);
+  const [pagesGridOpen, setPagesGridOpen] = useState<boolean>(false);
+  const [pagesStripCollapsed, setPagesStripCollapsed] = useState<boolean>(false);
 
   const [past, setPast] = useState<CoverDocument[]>([]);
   const [future, setFuture] = useState<CoverDocument[]>([]);
@@ -948,9 +1052,28 @@ export default function CoverEditor({
     onChange(nxt);
   }, [future, onChange]);
 
+  // Load core fonts + any extra families used on this cover; re-render once each new family arrives.
+  const usedFontSig = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          doc.layers.flatMap((l) => (l.kind === "text" || l.kind === "badge" ? [l.font] : [])),
+        ),
+      )
+        .sort()
+        .join("|"),
+    [doc.layers],
+  );
   useEffect(() => {
-    void ensureBrowserCoverFontsLoaded().then(() => setFontsReadyTick((n) => n + 1));
-  }, []);
+    let alive = true;
+    const keys = usedFontSig ? (usedFontSig.split("|") as CoverFontKey[]) : [];
+    void Promise.all([ensureBrowserCoverFontsLoaded(), ensureCoverFontsLoaded(keys)]).then(() => {
+      if (alive) setFontsReadyTick((n) => n + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [usedFontSig]);
 
   useEffect(() => {
     let alive = true;
@@ -1017,6 +1140,94 @@ export default function CoverEditor({
     if (selectedLayer?.kind === "image") return selectedLayer;
     return (doc.layers.find((l) => l.kind === "image" && l.visible && !l.isCutout) as CoverImageLayer | undefined) ?? null;
   }, [doc.layers, selectedLayer]);
+
+  const usedCoverFonts = useMemo(
+    () => (usedFontSig ? (usedFontSig.split("|") as CoverFontKey[]) : []),
+    [usedFontSig],
+  );
+
+  // ---- Adobe Express-style cover sample pages ----
+  const pagesEnabled = Boolean(onSelectPage && onAddPage && pages.length > 0);
+
+  useEffect(() => {
+    if (!pageMenuId && !addPageMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t?.closest(".pg-ae-page-menu, .pg-ae-page-menu-btn, .pg-ae-add-page-wrap")) return;
+      setPageMenuId(null);
+      setAddPageMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [addPageMenuOpen, pageMenuId]);
+
+  useEffect(() => {
+    if (!pagesGridOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPagesGridOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [pagesGridOpen]);
+
+  const resetEditorForPageSwitch = () => {
+    setPast([]);
+    setFuture([]);
+    setSelectedId(null);
+    setEditingId(null);
+    setPointEditId(null);
+    setSelectedPointIdx(null);
+    setDrawMode("none");
+    setPageMenuId(null);
+    setAddPageMenuOpen(false);
+  };
+
+  const goToPage = (id: string) => {
+    if (!onSelectPage || id === activePageId) return;
+    resetEditorForPageSwitch();
+    onSelectPage(id);
+  };
+
+  const addCoverPage = (kind: "blank" | "duplicate" | "template") => {
+    if (!onAddPage) return;
+    resetEditorForPageSwitch();
+    const n = pages.length + 1;
+    if (kind === "blank") {
+      onAddPage(makeBlankCoverDoc(doc), `Cover ${n}`);
+      toast.info("Added a blank cover page — pick a template, backdrop or text to start.");
+    } else if (kind === "duplicate") {
+      const cur = pages.find((p) => p.id === activePageId);
+      onAddPage(cloneCoverDoc(doc), `${cur?.name ?? "Cover"} copy`);
+      toast.success("Duplicated this cover into a new page.");
+    } else {
+      const used = new Set(pages.map((p) => p.doc.presetId));
+      const pool = suggestions.filter((s) => !used.has(s.doc.presetId));
+      const pickS = pool[0] ?? suggestions[pages.length % Math.max(1, suggestions.length)];
+      if (!pickS) {
+        onAddPage(cloneCoverDoc(doc), `Cover ${n}`);
+        return;
+      }
+      onAddPage(cloneCoverDoc(pickS.doc), pickS.name);
+      toast.success(`Added a new cover sample: "${pickS.name}".`);
+    }
+  };
+
+  const deleteCoverPage = (id: string) => {
+    if (!onDeletePage || pages.length <= 1) return;
+    const pg = pages.find((p) => p.id === id);
+    if (!window.confirm(`Delete "${pg?.name ?? "this page"}"? This cover sample will be removed.`)) return;
+    if (id === activePageId) resetEditorForPageSwitch();
+    setPageMenuId(null);
+    onDeletePage(id);
+  };
+
+  const renameCoverPage = (id: string) => {
+    if (!onRenamePage) return;
+    const pg = pages.find((p) => p.id === id);
+    const next = window.prompt("Rename this cover page", pg?.name ?? "");
+    setPageMenuId(null);
+    if (next !== null && next.trim()) onRenamePage(id, next.trim().slice(0, 40));
+  };
 
   const activeTextLayer = useMemo<CoverTextLayer | null>(() => {
     if (selectedLayer?.kind === "text") return selectedLayer;
@@ -2673,16 +2884,65 @@ export default function CoverEditor({
     toast.info("Copied text style — select any other text layer and click Paste Style!");
   };
 
-  const addTextLayer = (variant: "hero" | "subtitle" | "ribbon" | "tiles" = "hero", dropPt?: { x: number; y: number }) => {
+  const addTextLayer = (
+    variant: "hero" | "subtitle" | "ribbon" | "tiles" | "title" | "heading" | "body" = "hero",
+    dropPt?: { x: number; y: number },
+  ) => {
     const anchor = defaultNewAnchor();
     ensureLiveCanvasView(anchor);
     const tw = spec.trimWidth;
     const th = spec.trimHeight;
     const id = makeLayerId("text");
     const isEs = bookCtx.lang === "es";
+    const lightBg = hexLuminance(doc.background.primaryColor) > 0.58;
+    const plainInk = lightBg ? "#0f172a" : "#ffffff";
 
     let layer: CoverTextLayer;
-    if (variant === "subtitle") {
+    if (variant === "title" || variant === "heading" || variant === "body") {
+      const cfg =
+        variant === "title"
+          ? { name: "Title", font: "archivoBlack" as CoverFontKey, size: 46, h: 1.1, w: 0.8, y: 0.2, upper: false, text: isEs ? "Título" : "Title" }
+          : variant === "heading"
+            ? { name: "Heading", font: "archivoBlack" as CoverFontKey, size: 28, h: 0.75, w: 0.76, y: 0.34, upper: false, text: isEs ? "Encabezado" : "Heading" }
+            : {
+                name: "Body Text",
+                font: "legible" as CoverFontKey,
+                size: 14,
+                h: 0.9,
+                w: 0.72,
+                y: 0.5,
+                upper: false,
+                text: isEs ? "Escribe aquí tu texto" : "Add a little bit of body text",
+              };
+      const w = tw * cfg.w;
+      const pos = avoidExactOverlap(anchor, (tw - w) / 2, th * cfg.y, w, cfg.h);
+      layer = {
+        id,
+        name: cfg.name,
+        kind: "text",
+        role: "custom",
+        anchor,
+        ...pos,
+        w,
+        h: cfg.h,
+        rotationDeg: 0,
+        opacity: 1,
+        visible: true,
+        locked: false,
+        text: cfg.text,
+        font: cfg.font,
+        fontSizePt: cfg.size,
+        bold: variant !== "body",
+        uppercase: cfg.upper,
+        align: "center",
+        color: plainInk,
+        fillMode: "solid",
+        strokeWidthPt: 0,
+        letterSpacingEm: 0,
+        lineHeight: variant === "body" ? 1.3 : 1.08,
+        shadow: false,
+      };
+    } else if (variant === "subtitle") {
       const pos = avoidExactOverlap(anchor, tw * 0.14, th * 0.36, tw * 0.72, 0.65);
       layer = {
         id,
@@ -4410,22 +4670,17 @@ export default function CoverEditor({
             {/* Layer-type concise primary controls */}
             {selectedLayer.kind === "text" && (
               <>
-                <select
-                  aria-label="Font family"
-                  className="form-select form-select-sm pg-ctx-font-select"
-                  value={selectedLayer.font}
-                  onChange={(e) =>
-                    updateLayer(selectedLayer.id, (l) =>
-                      l.kind === "text" ? { ...l, font: e.target.value as CoverFontKey } : l,
-                    )
-                  }
-                >
-                  {COVER_FONT_ORDER.map((fk) => (
-                    <option key={fk} value={fk}>
-                      {COVER_FONTS[fk].label}
-                    </option>
-                  ))}
-                </select>
+                <div className="pg-ctx-font-picker-wrap">
+                  <FontFamilyPicker
+                    size="sm"
+                    value={selectedLayer.font}
+                    onChange={(fk) => patchTextSpacingAndFit(selectedLayer.id, { font: fk })}
+                    sampleText={selectedLayer.text}
+                    recommended={recommendedFontsForLayer(selectedLayer, bookCtx.tool)}
+                    usedOnCover={usedCoverFonts}
+                    testId="ctxbar-font-family-picker"
+                  />
+                </div>
 
                 <div className="pg-ctx-stepper" title="Font size (or drag blue corners on canvas)">
                   <button
@@ -5187,54 +5442,87 @@ export default function CoverEditor({
 
             {/* ---- 2. TEXT & 3D EFFECTS (Organized Subtabs!) ---- */}
             {activeTool === "text" && (
-              <div className="d-grid gap-2 small">
-                <div className="d-flex flex-wrap gap-1">
+              <div className="d-grid gap-2 small pg-ae-text-panel" data-testid="ae-text-panel">
+                <button
+                  type="button"
+                  className="pg-ae-add-text-btn"
+                  draggable
+                  onDragStart={(e) =>
+                    e.dataTransfer.setData(
+                      "application/x-booktol-asset",
+                      JSON.stringify({ kind: "text", variant: "body" }),
+                    )
+                  }
+                  onClick={() => addTextLayer("body")}
+                  data-testid="ae-add-your-text-btn"
+                >
+                  <BsType /> Add your text
+                </button>
+
+                <div className="pg-ae-section-title">Text styles</div>
+                <div className="pg-ae-style-list">
                   <button
                     type="button"
-                    className="btn btn-primary btn-sm flex-grow-1 py-1"
-                    draggable
-                    onDragStart={(e) =>
-                      e.dataTransfer.setData(
-                        "application/x-booktol-asset",
-                        JSON.stringify({ kind: "text", variant: "hero" }),
-                      )
-                    }
-                    onClick={() => addTextLayer("hero")}
+                    className="pg-ae-style-btn is-title"
+                    onClick={() => addTextLayer("title")}
+                    data-testid="ae-style-title"
                   >
-                    + 3D Title
+                    Title
                   </button>
                   <button
                     type="button"
-                    className="btn btn-warning btn-sm fw-semibold py-1"
+                    className="pg-ae-style-btn is-heading"
+                    onClick={() => addTextLayer("heading")}
+                    data-testid="ae-style-heading"
+                  >
+                    Heading
+                  </button>
+                  <button
+                    type="button"
+                    className="pg-ae-style-btn is-sub"
+                    onClick={() => addTextLayer("subtitle")}
+                    data-testid="ae-style-subheading"
+                  >
+                    Subheading
+                  </button>
+                  <button
+                    type="button"
+                    className="pg-ae-style-btn is-body"
+                    onClick={() => addTextLayer("body")}
+                    data-testid="ae-style-body"
+                  >
+                    Body
+                  </button>
+                </div>
+
+                <div className="pg-ae-section-title">Cover word art</div>
+                <div className="pg-ae-wordart-row">
+                  <button type="button" className="pg-ae-wordart is-foil" onClick={() => addTextLayer("hero")}>
+                    <span>3D Gold</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="pg-ae-wordart is-tiles"
                     onClick={() => addTextLayer("tiles")}
                     data-testid="add-tile-word-btn"
                   >
-                    + Tile Word
+                    <span>TILES</span>
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-light btn-sm border py-1"
-                    onClick={() => addTextLayer("subtitle")}
-                  >
-                    + Sub
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-light btn-sm border py-1"
-                    onClick={() => addTextLayer("ribbon")}
-                  >
-                    + Arch
+                  <button type="button" className="pg-ae-wordart is-arch" onClick={() => addTextLayer("ribbon")}>
+                    <span>Arched</span>
                   </button>
                 </div>
 
                 {activeTextLayer && (
                   <>
-                    <div className="mt-1">
-                      <div className="d-flex justify-content-between align-items-center mb-1">
-                        <label className="fw-semibold mb-0" style={{ fontSize: "0.75rem" }}>
-                          Selected: <span className="text-primary">{activeTextLayer.name}</span>
-                        </label>
-                        <div className="d-flex gap-1">
+                    <div className="pg-ae-edit-head">
+                      <div className="min-w-0">
+                        <div className="pg-ae-section-title mb-0">Edit text</div>
+                        <div className="pg-ae-edit-target text-truncate" title={activeTextLayer.name}>
+                          {activeTextLayer.name}
+                        </div>
+                      </div>
+                      <div className="d-flex gap-1 flex-shrink-0">
                           <button
                             type="button"
                             className="btn btn-outline-secondary btn-sm py-0 px-1"
@@ -5260,7 +5548,7 @@ export default function CoverEditor({
                         </div>
                       </div>
                       <textarea
-                        className="form-control form-control-sm"
+                        className="form-control form-control-sm pg-ae-text-input"
                         rows={activeTextLayer.role === "back-bullets" || activeTextLayer.role === "back-body" ? 3 : 2}
                         value={activeTextLayer.text}
                         onFocus={() => setSelectedId(activeTextLayer.id)}
@@ -5270,10 +5558,26 @@ export default function CoverEditor({
                             l.kind === "text" ? { ...l, text: e.target.value } : l,
                           );
                         }}
+                        data-testid="ae-text-content-input"
                       />
-                    </div>
 
-                    <div className="pg-drawer-subtabs">
+                    <div className="pg-drawer-subtabs pg-ae-subtabs">
+                      <button
+                        type="button"
+                        className={textSubTab === "edit" ? "active" : ""}
+                        onClick={() => setTextSubTab("edit")}
+                        data-testid="text-subtab-edit"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className={textSubTab === "effects" ? "active" : ""}
+                        onClick={() => setTextSubTab("effects")}
+                        data-testid="text-subtab-effects"
+                      >
+                        Effects
+                      </button>
                       <button
                         type="button"
                         className={textSubTab === "spacing" ? "active" : ""}
@@ -5284,21 +5588,256 @@ export default function CoverEditor({
                       </button>
                       <button
                         type="button"
-                        className={textSubTab === "effects" ? "active" : ""}
-                        onClick={() => setTextSubTab("effects")}
-                        data-testid="text-subtab-effects"
-                      >
-                        3D &amp; Foil
-                      </button>
-                      <button
-                        type="button"
                         className={textSubTab === "tiles" ? "active" : ""}
                         onClick={() => setTextSubTab("tiles")}
                         data-testid="text-subtab-tiles"
                       >
-                        Tiles &amp; Bars
+                        Tiles
                       </button>
                     </div>
+
+                    {textSubTab === "edit" && (
+                      <div className="d-grid gap-2 pt-1" data-testid="text-edit-panel">
+                        <div>
+                          <div className="pg-ae-mini-label">Recommended fonts</div>
+                          <div className="pg-ae-reco-row">
+                            {recommendedFontsForLayer(activeTextLayer, bookCtx.tool).map((fk) => (
+                              <button
+                                key={fk}
+                                type="button"
+                                className={`pg-ae-reco-card ${activeTextLayer.font === fk ? "active" : ""}`}
+                                onClick={() => {
+                                  setSelectedId(activeTextLayer.id);
+                                  patchTextSpacingAndFit(activeTextLayer.id, { font: fk });
+                                }}
+                                title={COVER_FONTS[fk].label}
+                                data-testid={`ae-reco-font-${fk}`}
+                              >
+                                <span style={{ fontFamily: COVER_FONTS[fk].css }}>Title</span>
+                                <small>{COVER_FONTS[fk].familyName}</small>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="pg-ae-mini-label">Text style</div>
+                          <select
+                            className="form-select form-select-sm"
+                            value=""
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              if (!v) return;
+                              const preset =
+                                v === "title"
+                                  ? { fontSizePt: 46, bold: true, lineHeight: 1.08 }
+                                  : v === "heading"
+                                    ? { fontSizePt: 28, bold: true, lineHeight: 1.1 }
+                                    : v === "subheading"
+                                      ? { fontSizePt: 18, bold: true, lineHeight: 1.2 }
+                                      : { fontSizePt: 13, bold: false, lineHeight: 1.3 };
+                              patchTextSpacingAndFit(activeTextLayer.id, preset);
+                            }}
+                            aria-label="Apply text style size"
+                            data-testid="ae-text-style-select"
+                          >
+                            <option value="">Apply a size style…</option>
+                            <option value="title">Title</option>
+                            <option value="heading">Heading</option>
+                            <option value="subheading">Subheading</option>
+                            <option value="body">Body</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <div className="pg-ae-mini-label">Font family</div>
+                          <FontFamilyPicker
+                            value={activeTextLayer.font}
+                            onChange={(fk) => {
+                              setSelectedId(activeTextLayer.id);
+                              patchTextSpacingAndFit(activeTextLayer.id, { font: fk });
+                            }}
+                            sampleText={activeTextLayer.text}
+                            recommended={recommendedFontsForLayer(activeTextLayer, bookCtx.tool)}
+                            usedOnCover={usedCoverFonts}
+                            testId="ae-font-family-picker"
+                          />
+                        </div>
+
+                        <div className="d-flex gap-2 align-items-center">
+                          <select
+                            className="form-select form-select-sm"
+                            style={{ flex: 1 }}
+                            value={activeTextLayer.bold ? "bold" : "regular"}
+                            onChange={(e) =>
+                              updateLayer(activeTextLayer.id, (l) =>
+                                l.kind === "text" ? { ...l, bold: e.target.value === "bold" } : l,
+                              )
+                            }
+                            aria-label="Font weight"
+                            data-testid="ae-font-weight-select"
+                          >
+                            <option value="regular">Regular</option>
+                            <option value="bold">Bold</option>
+                          </select>
+                          <div className="pg-ae-size-stepper" title="Font size (pt)">
+                            <button
+                              type="button"
+                              aria-label="Decrease font size"
+                              onClick={() =>
+                                patchTextSpacingAndFit(activeTextLayer.id, {
+                                  fontSizePt: Math.max(6, activeTextLayer.fontSizePt - 1),
+                                  disableAutoShrink: true,
+                                })
+                              }
+                            >
+                              <BsDash />
+                            </button>
+                            <input
+                              type="number"
+                              min={6}
+                              max={160}
+                              value={activeTextLayer.fontSizePt}
+                              onChange={(e) =>
+                                patchTextSpacingAndFit(activeTextLayer.id, {
+                                  fontSizePt: Math.max(6, Math.min(160, Number(e.target.value) || 12)),
+                                  disableAutoShrink: true,
+                                })
+                              }
+                              aria-label="Font size"
+                              data-testid="ae-font-size-input"
+                            />
+                            <button
+                              type="button"
+                              aria-label="Increase font size"
+                              onClick={() =>
+                                patchTextSpacingAndFit(activeTextLayer.id, {
+                                  fontSizePt: Math.min(160, activeTextLayer.fontSizePt + 1),
+                                  disableAutoShrink: true,
+                                })
+                              }
+                            >
+                              <BsPlus />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="pg-ae-format-row" role="toolbar" aria-label="Text formatting">
+                          <button
+                            type="button"
+                            className={activeTextLayer.bold ? "active" : ""}
+                            title="Bold"
+                            onClick={() =>
+                              updateLayer(activeTextLayer.id, (l) => (l.kind === "text" ? { ...l, bold: !l.bold } : l))
+                            }
+                          >
+                            <b>B</b>
+                          </button>
+                          <button
+                            type="button"
+                            className={activeTextLayer.italic ? "active" : ""}
+                            title="Italic"
+                            onClick={() =>
+                              updateLayer(activeTextLayer.id, (l) =>
+                                l.kind === "text" ? { ...l, italic: !l.italic } : l,
+                              )
+                            }
+                          >
+                            <i style={{ fontFamily: "Georgia, serif" }}>I</i>
+                          </button>
+                          <button
+                            type="button"
+                            className={activeTextLayer.decorLine === "underline" ? "active" : ""}
+                            title="Underline"
+                            onClick={() =>
+                              updateLayer(activeTextLayer.id, (l) =>
+                                l.kind === "text"
+                                  ? { ...l, decorLine: l.decorLine === "underline" ? "none" : "underline" }
+                                  : l,
+                              )
+                            }
+                          >
+                            <u>U</u>
+                          </button>
+                          <button
+                            type="button"
+                            className={activeTextLayer.uppercase ? "active" : ""}
+                            title="All caps"
+                            onClick={() =>
+                              updateLayer(activeTextLayer.id, (l) =>
+                                l.kind === "text" ? { ...l, uppercase: !l.uppercase } : l,
+                              )
+                            }
+                          >
+                            AA
+                          </button>
+                          <span className="pg-ae-format-sep" />
+                          {(["left", "center", "right"] as const).map((al) => (
+                            <button
+                              key={al}
+                              type="button"
+                              className={activeTextLayer.align === al ? "active" : ""}
+                              title={`Align ${al}`}
+                              onClick={() =>
+                                updateLayer(activeTextLayer.id, (l) => (l.kind === "text" ? { ...l, align: al } : l))
+                              }
+                            >
+                              {al === "left" ? <BsAlignStart /> : al === "center" ? <BsAlignCenter /> : <BsAlignEnd />}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div>
+                          <div className="pg-ae-mini-label">Color</div>
+                          <div className="d-flex align-items-center gap-2 flex-wrap">
+                            <input
+                              type="color"
+                              className="pg-ae-color-well"
+                              value={activeTextLayer.color?.startsWith("#") ? activeTextLayer.color : "#000000"}
+                              onChange={(e) =>
+                                updateLayer(activeTextLayer.id, (l) =>
+                                  l.kind === "text" ? { ...l, color: e.target.value, fillMode: "solid" } : l,
+                                )
+                              }
+                              aria-label="Text color"
+                              data-testid="ae-text-color"
+                            />
+                            {QUICK_KDP_SWATCHES.slice(0, 10).map((hex) => (
+                              <button
+                                key={hex}
+                                type="button"
+                                className="pg-ae-swatch"
+                                style={{ background: hex }}
+                                title={hex}
+                                onClick={() =>
+                                  updateLayer(activeTextLayer.id, (l) =>
+                                    l.kind === "text" ? { ...l, color: hex, fillMode: "solid" } : l,
+                                  )
+                                }
+                              />
+                            ))}
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="d-flex justify-content-between pg-ae-mini-label">
+                            <span>Opacity</span>
+                            <span>{Math.round((activeTextLayer.opacity ?? 1) * 100)}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            className="form-range"
+                            min={0.05}
+                            max={1}
+                            step={0.05}
+                            value={activeTextLayer.opacity ?? 1}
+                            onChange={(e) =>
+                              updateLayer(activeTextLayer.id, (l) => ({ ...l, opacity: Number(e.target.value) }))
+                            }
+                          />
+                        </div>
+                      </div>
+                    )}
 
                     {textSubTab === "spacing" && (
                       <div className="d-grid gap-2 pt-1" data-testid="text-spacing-panel">
@@ -9569,21 +10108,16 @@ export default function CoverEditor({
                     {inspectorTab === "style" && (
                     <div className="pg-insp-section">
                       <div className="pg-insp-heading">Font &amp; Letter Case</div>
-                      <select
-                        className="form-select form-select-sm mb-2"
-                        value={selectedLayer.font}
-                        onChange={(e) =>
-                          updateLayer(selectedLayer.id, (l) =>
-                            l.kind === "text" ? { ...l, font: e.target.value as CoverFontKey } : l,
-                          )
-                        }
-                      >
-                        {COVER_FONT_ORDER.map((fk) => (
-                          <option key={fk} value={fk}>
-                            {COVER_FONTS[fk].label}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="mb-2">
+                        <FontFamilyPicker
+                          value={selectedLayer.font}
+                          onChange={(fk) => patchTextSpacingAndFit(selectedLayer.id, { font: fk })}
+                          sampleText={selectedLayer.text}
+                          recommended={recommendedFontsForLayer(selectedLayer, bookCtx.tool)}
+                          usedOnCover={usedCoverFonts}
+                          testId="inspector-font-family-picker"
+                        />
+                      </div>
 
                       <div className="pg-insp-btn-strip mb-2">
                         <button
@@ -10816,21 +11350,15 @@ export default function CoverEditor({
                     {inspectorTab === "effects" ? (
                       <div className="d-grid gap-2">
                         <div className="pg-insp-heading mb-0">Badge Font &amp; Size</div>
-                        <select
-                          className="form-select form-select-sm"
+                        <FontFamilyPicker
                           value={selectedLayer.font}
-                          onChange={(e) =>
-                            updateLayer(selectedLayer.id, (l) =>
-                              l.kind === "badge" ? { ...l, font: e.target.value as CoverFontKey } : l,
-                            )
+                          onChange={(fk) =>
+                            updateLayer(selectedLayer.id, (l) => (l.kind === "badge" ? { ...l, font: fk } : l))
                           }
-                        >
-                          {COVER_FONT_ORDER.map((fk) => (
-                            <option key={fk} value={fk}>
-                              {COVER_FONTS[fk].label}
-                            </option>
-                          ))}
-                        </select>
+                          sampleText={selectedLayer.text}
+                          usedOnCover={usedCoverFonts}
+                          testId="inspector-badge-font-picker"
+                        />
                         <div>
                           <div className="d-flex justify-content-between" style={{ fontSize: "0.72rem" }}>
                             <span>Text Size</span>
@@ -11056,6 +11584,245 @@ export default function CoverEditor({
           </aside>
         )}
       </div>
+
+      {/* =====================================================================
+          3E. ADOBE EXPRESS-STYLE COVER SAMPLE PAGES STRIP + GRID VIEW
+         ===================================================================== */}
+      {pagesEnabled && (
+        <div
+          className={`pg-ae-pages-strip ${pagesStripCollapsed ? "is-collapsed" : ""}`}
+          data-testid="cover-pages-strip"
+        >
+          <div className="pg-ae-pages-head">
+            <span className="pg-ae-pages-title">
+              Cover samples <em>{pages.length}</em>
+            </span>
+            <div className="d-flex align-items-center gap-1">
+              <button
+                type="button"
+                className="pg-ae-pages-icon-btn"
+                onClick={() => setPagesGridOpen(true)}
+                title="Grid view — see all cover samples"
+                aria-label="Grid view of all cover pages"
+                data-testid="cover-pages-grid-btn"
+              >
+                <BsGrid3X3Gap />
+              </button>
+              <button
+                type="button"
+                className="pg-ae-pages-icon-btn"
+                onClick={() => setPagesStripCollapsed((c) => !c)}
+                title={pagesStripCollapsed ? "Show pages" : "Hide pages"}
+                aria-label={pagesStripCollapsed ? "Show pages" : "Hide pages"}
+                data-testid="cover-pages-collapse-btn"
+              >
+                {pagesStripCollapsed ? <BsArrowUp /> : <BsArrowDown />}
+              </button>
+            </div>
+          </div>
+
+          {!pagesStripCollapsed && (
+            <div className="pg-ae-pages-row">
+              <div className="pg-ae-pages-scroll">
+                {pages.map((p, i) => {
+                  const active = p.id === activePageId;
+                  return (
+                    <div
+                      key={p.id}
+                      className={`pg-ae-page ${active ? "active" : ""}`}
+                      data-testid={`cover-page-${i + 1}`}
+                    >
+                      <button
+                        type="button"
+                        className="pg-ae-page-thumb"
+                        onClick={() => goToPage(p.id)}
+                        onDoubleClick={() => renameCoverPage(p.id)}
+                        title={`${p.name}${active ? " (editing)" : " — click to edit"}`}
+                        aria-current={active ? "page" : undefined}
+                      >
+                        <PageThumb
+                          doc={active ? doc : p.doc}
+                          spec={spec}
+                          samples={bookCtx.samplePuzzles}
+                          pxPerIn={14}
+                        />
+                        <span className="pg-ae-page-num">{i + 1}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="pg-ae-page-menu-btn"
+                        onClick={(e) => {
+                          const r = e.currentTarget.getBoundingClientRect();
+                          setPageMenuPos({
+                            left: Math.max(8, Math.min(window.innerWidth - 210, r.left - 8)),
+                            bottom: window.innerHeight - r.top + 6,
+                          });
+                          setPageMenuId(pageMenuId === p.id ? null : p.id);
+                        }}
+                        aria-label={`Page ${i + 1} options`}
+                        data-testid={`cover-page-menu-${i + 1}`}
+                      >
+                        ⋯
+                      </button>
+                      <span className="pg-ae-page-name" title={p.name}>
+                        {p.name}
+                      </span>
+                      {pageMenuId === p.id && (
+                        <div
+                          className="pg-ae-page-menu is-fixed"
+                          role="menu"
+                          style={{ left: pageMenuPos.left, bottom: pageMenuPos.bottom }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPageMenuId(null);
+                              if (!onAddPage) return;
+                              resetEditorForPageSwitch();
+                              onAddPage(cloneCoverDoc(active ? doc : p.doc), `${p.name} copy`);
+                              toast.success(`Duplicated "${p.name}".`);
+                            }}
+                          >
+                            <BsCopy /> Duplicate page
+                          </button>
+                          <button type="button" onClick={() => renameCoverPage(p.id)}>
+                            <BsPencilSquare /> Rename
+                          </button>
+                          <button
+                            type="button"
+                            disabled={i === 0}
+                            onClick={() => {
+                              onMovePage?.(p.id, -1);
+                              setPageMenuId(null);
+                            }}
+                          >
+                            <BsArrowLeft /> Move left
+                          </button>
+                          <button
+                            type="button"
+                            disabled={i === pages.length - 1}
+                            onClick={() => {
+                              onMovePage?.(p.id, 1);
+                              setPageMenuId(null);
+                            }}
+                          >
+                            <BsArrowRight /> Move right
+                          </button>
+                          <hr />
+                          <button
+                            type="button"
+                            className="is-danger"
+                            disabled={pages.length <= 1}
+                            onClick={() => deleteCoverPage(p.id)}
+                          >
+                            <BsTrash /> Delete page
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="pg-ae-add-page-wrap">
+                <button
+                  type="button"
+                  className="pg-ae-add-page-btn"
+                  onClick={() => setAddPageMenuOpen((o) => !o)}
+                  aria-expanded={addPageMenuOpen}
+                  data-testid="cover-add-page-btn"
+                >
+                  <BsPlus size={20} />
+                  <span>Page</span>
+                </button>
+                {addPageMenuOpen && (
+                  <div className="pg-ae-page-menu is-add" role="menu" data-testid="cover-add-page-menu">
+                    <button type="button" onClick={() => addCoverPage("template")} data-testid="add-page-template">
+                      <BsStars /> New sample from a template
+                    </button>
+                    <button type="button" onClick={() => addCoverPage("duplicate")} data-testid="add-page-duplicate">
+                      <BsCopy /> Duplicate this cover
+                    </button>
+                    <button type="button" onClick={() => addCoverPage("blank")} data-testid="add-page-blank">
+                      <BsPlus /> Blank cover
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {pagesEnabled && pagesGridOpen && (
+        <div
+          className="pg-ae-pages-grid-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="All cover samples"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPagesGridOpen(false);
+          }}
+          data-testid="cover-pages-grid"
+        >
+          <div className="pg-ae-pages-grid-panel">
+            <div className="pg-ae-pages-grid-head">
+              <div>
+                <div className="pg-ae-pages-grid-title">All cover samples</div>
+                <div className="pg-ae-pages-grid-sub">
+                  Click a cover to edit it. The cover you&apos;re editing is the one exported to KDP.
+                </div>
+              </div>
+              <button
+                type="button"
+                className="pg-flyout-close-btn"
+                onClick={() => setPagesGridOpen(false)}
+                aria-label="Close grid view"
+              >
+                ×
+              </button>
+            </div>
+            <div className="pg-ae-pages-grid">
+              {pages.map((p, i) => {
+                const active = p.id === activePageId;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`pg-ae-grid-card ${active ? "active" : ""}`}
+                    onClick={() => {
+                      goToPage(p.id);
+                      setPagesGridOpen(false);
+                    }}
+                  >
+                    <div className="pg-ae-grid-thumb">
+                      <PageThumb doc={active ? doc : p.doc} spec={spec} samples={bookCtx.samplePuzzles} pxPerIn={30} />
+                    </div>
+                    <div className="pg-ae-grid-meta">
+                      <span className="pg-ae-grid-num">{i + 1}</span>
+                      <span className="text-truncate">{p.name}</span>
+                      {active && <span className="pg-ae-grid-badge">Editing</span>}
+                    </div>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                className="pg-ae-grid-card is-add"
+                onClick={() => {
+                  addCoverPage("template");
+                  setPagesGridOpen(false);
+                }}
+              >
+                <div className="pg-ae-grid-thumb is-add">
+                  <BsPlus size={34} />
+                  <span>New cover sample</span>
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* =====================================================================
           4. FULL-WIDTH BOTTOM BAR + BOTTOM-RIGHT "NEXT STEP" BUTTON

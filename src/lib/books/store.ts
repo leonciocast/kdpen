@@ -1088,11 +1088,32 @@ export async function updateSavedBookDetails(
       applyCopyToCoverDocument(rescaledDoc, nextCopy, nextSpec),
       nextSpec,
     );
+    // Keep every alternative cover sample page in sync with the new trim / page count too.
+    const rescaledPages = nextCover.pages?.map((p) =>
+      p.id === nextCover?.activePageId
+        ? { ...p, doc: updatedDoc }
+        : {
+            ...p,
+            doc: autoFixCoverMargins(
+              rescaleCoverDocumentForSpecChange(
+                p.doc,
+                book.trim,
+                book.pageCount,
+                nextCover!.paperStock,
+                nextTrim,
+                nextPages,
+                nextStock,
+              ),
+              nextSpec,
+            ),
+          },
+    );
     nextCover = {
       ...nextCover,
       paperStock: nextStock,
       copy: nextCopy,
       doc: updatedDoc,
+      ...(rescaledPages ? { pages: rescaledPages } : {}),
       updatedAt: new Date().toISOString(),
     };
   }

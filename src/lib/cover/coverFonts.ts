@@ -2,6 +2,42 @@ import type { jsPDF } from "jspdf";
 import { FONT_FAMILIES, type FontKey } from "../design/fonts";
 import type { FontData } from "../print/fonts";
 
+/** Extra open-licensed (SIL OFL / Apache 2.0) Google Fonts bundled in /public/fonts for the Cover Studio. */
+export type ExtraCoverFontKey =
+  | "archivoBlack"
+  | "bangers"
+  | "righteous"
+  | "permanentMarker"
+  | "greatVibes"
+  | "shrikhand"
+  | "luckiestGuy"
+  | "monoton"
+  | "rye"
+  | "sacramento"
+  | "blackOps"
+  | "bevan"
+  | "cinzelDeco"
+  | "passionOne"
+  | "staatliches"
+  | "dmSerif"
+  | "limelight"
+  | "courgette"
+  | "chewy"
+  | "satisfy"
+  | "patuaOne"
+  | "francoisOne"
+  | "kaushan"
+  | "specialElite"
+  | "titanOne"
+  | "prata"
+  | "yeseva"
+  | "oleoScript"
+  | "amaticSc"
+  | "bungee"
+  | "russoOne"
+  | "playball"
+  | "ultra";
+
 export type CoverFontKey =
   | "condensed"
   | "poster"
@@ -10,7 +46,19 @@ export type CoverFontKey =
   | "vintageScript"
   | "editorial"
   | "slab"
-  | FontKey;
+  | FontKey
+  | ExtraCoverFontKey;
+
+export type CoverFontCategory = "display" | "serif" | "sans" | "script" | "handwritten" | "retro";
+
+export const COVER_FONT_CATEGORY_LABELS: Record<CoverFontCategory, string> = {
+  display: "Bold Display",
+  serif: "Serif & Editorial",
+  sans: "Clean Sans",
+  script: "Script & Elegant",
+  handwritten: "Handwritten & Fun",
+  retro: "Retro & Themed",
+};
 
 export interface CoverFontSpec {
   key: CoverFontKey;
@@ -20,9 +68,66 @@ export interface CoverFontSpec {
   regularFile: string;
   boldFile: string;
   css: string;
+  category?: CoverFontCategory;
 }
 
-export const COVER_FONTS: Record<CoverFontKey, CoverFontSpec> = {
+function extraFont(
+  key: ExtraCoverFontKey,
+  familyName: string,
+  file: string,
+  category: CoverFontCategory,
+  fallback: string,
+  boldFile?: string,
+): CoverFontSpec {
+  return {
+    key,
+    label: familyName,
+    familyName,
+    pdfName: `${familyName.replace(/[^A-Za-z0-9]/g, "")}Cover`,
+    regularFile: `${file}-Regular.ttf`,
+    boldFile: boldFile ?? `${file}-Regular.ttf`,
+    css: `'${familyName}', ${fallback}`,
+    category,
+  };
+}
+
+const EXTRA_COVER_FONTS: Record<ExtraCoverFontKey, CoverFontSpec> = {
+  archivoBlack: extraFont("archivoBlack", "Archivo Black", "ArchivoBlack", "display", "'Arial Black', sans-serif"),
+  bangers: extraFont("bangers", "Bangers", "Bangers", "display", "Impact, sans-serif"),
+  righteous: extraFont("righteous", "Righteous", "Righteous", "retro", "sans-serif"),
+  permanentMarker: extraFont("permanentMarker", "Permanent Marker", "PermanentMarker", "handwritten", "cursive"),
+  greatVibes: extraFont("greatVibes", "Great Vibes", "GreatVibes", "script", "cursive"),
+  shrikhand: extraFont("shrikhand", "Shrikhand", "Shrikhand", "retro", "cursive"),
+  luckiestGuy: extraFont("luckiestGuy", "Luckiest Guy", "LuckiestGuy", "display", "Impact, sans-serif"),
+  monoton: extraFont("monoton", "Monoton", "Monoton", "retro", "sans-serif"),
+  rye: extraFont("rye", "Rye", "Rye", "retro", "serif"),
+  sacramento: extraFont("sacramento", "Sacramento", "Sacramento", "script", "cursive"),
+  blackOps: extraFont("blackOps", "Black Ops One", "BlackOpsOne", "display", "Impact, sans-serif"),
+  bevan: extraFont("bevan", "Bevan", "Bevan", "serif", "Georgia, serif"),
+  cinzelDeco: extraFont("cinzelDeco", "Cinzel Decorative", "CinzelDecorative", "serif", "Georgia, serif", "CinzelDecorative-Bold.ttf"),
+  passionOne: extraFont("passionOne", "Passion One", "PassionOne", "display", "Impact, sans-serif", "PassionOne-Bold.ttf"),
+  staatliches: extraFont("staatliches", "Staatliches", "Staatliches", "display", "Impact, sans-serif"),
+  dmSerif: extraFont("dmSerif", "DM Serif Display", "DMSerifDisplay", "serif", "Georgia, serif"),
+  limelight: extraFont("limelight", "Limelight", "Limelight", "retro", "Georgia, serif"),
+  courgette: extraFont("courgette", "Courgette", "Courgette", "script", "cursive"),
+  chewy: extraFont("chewy", "Chewy", "Chewy", "handwritten", "'Comic Sans MS', cursive"),
+  satisfy: extraFont("satisfy", "Satisfy", "Satisfy", "script", "cursive"),
+  patuaOne: extraFont("patuaOne", "Patua One", "PatuaOne", "serif", "Rockwell, serif"),
+  francoisOne: extraFont("francoisOne", "Francois One", "FrancoisOne", "sans", "'Arial Narrow', sans-serif"),
+  kaushan: extraFont("kaushan", "Kaushan Script", "KaushanScript", "script", "cursive"),
+  specialElite: extraFont("specialElite", "Special Elite", "SpecialElite", "retro", "'Courier New', monospace"),
+  titanOne: extraFont("titanOne", "Titan One", "TitanOne", "display", "sans-serif"),
+  prata: extraFont("prata", "Prata", "Prata", "serif", "Georgia, serif"),
+  yeseva: extraFont("yeseva", "Yeseva One", "YesevaOne", "serif", "Georgia, serif"),
+  oleoScript: extraFont("oleoScript", "Oleo Script", "OleoScript", "script", "cursive", "OleoScript-Bold.ttf"),
+  amaticSc: extraFont("amaticSc", "Amatic SC", "AmaticSC", "handwritten", "cursive", "AmaticSC-Bold.ttf"),
+  bungee: extraFont("bungee", "Bungee", "Bungee", "display", "Impact, sans-serif"),
+  russoOne: extraFont("russoOne", "Russo One", "RussoOne", "sans", "sans-serif"),
+  playball: extraFont("playball", "Playball", "Playball", "script", "cursive"),
+  ultra: extraFont("ultra", "Ultra", "Ultra", "serif", "Georgia, serif"),
+};
+
+const BASE_COVER_FONTS: Record<Exclude<CoverFontKey, ExtraCoverFontKey>, CoverFontSpec> = {
   condensed: {
     key: "condensed",
     label: "Blockbuster Tall (Bebas Neue)",
@@ -142,6 +247,36 @@ export const COVER_FONTS: Record<CoverFontKey, CoverFontSpec> = {
   },
 };
 
+const BASE_CATEGORIES: Record<Exclude<CoverFontKey, ExtraCoverFontKey>, CoverFontCategory> = {
+  condensed: "display",
+  poster: "display",
+  chunky: "display",
+  script: "script",
+  vintageScript: "script",
+  editorial: "serif",
+  slab: "serif",
+  display: "sans",
+  serif: "serif",
+  legible: "sans",
+  rounded: "handwritten",
+  mono: "retro",
+  sans: "sans",
+};
+
+for (const k of Object.keys(BASE_COVER_FONTS) as Exclude<CoverFontKey, ExtraCoverFontKey>[]) {
+  BASE_COVER_FONTS[k].category = BASE_CATEGORIES[k];
+}
+
+export const COVER_FONTS: Record<CoverFontKey, CoverFontSpec> = {
+  ...BASE_COVER_FONTS,
+  ...EXTRA_COVER_FONTS,
+};
+
+/** Short family name ("Bebas Neue") for compact pickers, e.g. Adobe Express-style font dropdowns. */
+export function coverFontDisplayName(key: CoverFontKey): string {
+  return (COVER_FONTS[key] ?? COVER_FONTS.display).familyName;
+}
+
 export const COVER_FONT_ORDER: CoverFontKey[] = [
   "condensed",
   "poster",
@@ -156,7 +291,33 @@ export const COVER_FONT_ORDER: CoverFontKey[] = [
   "rounded",
   "mono",
   "sans",
+  ...(Object.keys(EXTRA_COVER_FONTS) as ExtraCoverFontKey[]).sort((a, b) =>
+    EXTRA_COVER_FONTS[a].familyName.localeCompare(EXTRA_COVER_FONTS[b].familyName),
+  ),
 ];
+
+/** Font keys that ship with the editor's first paint (all others load lazily when used or previewed). */
+export const CORE_COVER_FONT_KEYS: CoverFontKey[] = COVER_FONT_ORDER.slice(0, 13);
+
+/** Every distinct (family, file, weight) face for browser FontFace registration. */
+export function browserFontFacesFor(keys: CoverFontKey[]): { family: string; file: string; weight: string }[] {
+  const out: { family: string; file: string; weight: string }[] = [];
+  const seen = new Set<string>();
+  for (const k of keys) {
+    const f = COVER_FONTS[k];
+    if (!f) continue;
+    for (const [file, weight] of [
+      [f.regularFile, "400"],
+      [f.boldFile, "700"],
+    ] as const) {
+      const id = `${f.familyName}|${weight}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push({ family: f.familyName, file, weight });
+    }
+  }
+  return out;
+}
 
 export function filesForCoverFonts(families: CoverFontKey[]): string[] {
   const unique = new Set<string>();

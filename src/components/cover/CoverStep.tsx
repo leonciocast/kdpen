@@ -40,6 +40,7 @@ import { exportKdpCoverFiles } from "@/lib/cover/exportPdf";
 import type {
   CoverBookContext,
   CoverCopyFields,
+  CoverDesignPage,
   CoverDocument,
   CoverSuggestion,
   PaperStockKey,
@@ -53,6 +54,45 @@ interface StoredCoverState {
   selectedPresetId: string;
   copy: CoverCopyFields;
   doc: CoverDocument;
+  pages?: CoverDesignPage[];
+  activePageId?: string;
+}
+
+function makePageId(): string {
+  return `page-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function isValidPageList(pages: unknown): pages is CoverDesignPage[] {
+  return (
+    Array.isArray(pages) &&
+    pages.length > 0 &&
+    pages.every(
+      (p) =>
+        p &&
+        typeof (p as CoverDesignPage).id === "string" &&
+        Array.isArray((p as CoverDesignPage).doc?.layers),
+    )
+  );
+}
+
+/** Build the initial page strip: saved sample pages, with the active page mirroring the hydrated doc. */
+function buildInitialPages(initial: StoredCoverState): { pages: CoverDesignPage[]; activeId: string } {
+  if (isValidPageList(initial.pages)) {
+    const activeId =
+      initial.activePageId && initial.pages.some((p) => p.id === initial.activePageId)
+        ? initial.activePageId
+        : initial.pages[0].id;
+    return {
+      pages: initial.pages.map((p, i) => ({
+        ...p,
+        name: p.name || `Cover ${i + 1}`,
+        doc: p.id === activeId ? initial.doc : p.doc,
+      })),
+      activeId,
+    };
+  }
+  const id = makePageId();
+  return { pages: [{ id, name: "Cover 1", doc: initial.doc }], activeId: id };
 }
 
 function SuggestionPreviewCard({
@@ -74,7 +114,7 @@ function SuggestionPreviewCard({
   useEffect(() => {
     let alive = true;
     void Promise.all([
-      ensureBrowserCoverFontsLoaded(),
+      ensureBrowserCoverFontsLoaded(suggestion.doc),
       preloadDocumentImages(suggestion.doc),
     ]).then(([, imgs]) => {
       if (!alive) return;
@@ -192,6 +232,8 @@ function hydrateCoverStateFromStored(
       selectedPresetId: parsed.selectedPresetId || parsed.doc.presetId || fallbackPreset,
       copy: mergedCopy,
       doc: autoFixCoverMargins(applyCopyToCoverDocument(parsed.doc, mergedCopy, loadedSpec), loadedSpec),
+      pages: isValidPageList(parsed.pages) ? parsed.pages : undefined,
+      activePageId: parsed.activePageId,
     };
   }
   return null;
@@ -250,6 +292,9 @@ export default function CoverStep({
   const [copy, setCopy] = useState<CoverCopyFields>(initial.copy);
   const [selectedPresetId, setSelectedPresetId] = useState<string>(initial.selectedPresetId);
   const [rawDoc, setDoc] = useState<CoverDocument>(initial.doc);
+  const [initialPages] = useState(() => buildInitialPages(initial));
+  const [pages, setPages] = useState<CoverDesignPage[]>(initialPages.pages);
+  const [activePageId, setActivePageId] = useState<string>(initialPages.activeId);
   const [aiCopyBusy, setAiCopyBusy] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [exported, setExported] = useState<ExportedUrls | null>(null);
@@ -280,8 +325,20 @@ export default function CoverStep({
   }, [onSaveBookCover]);
 
   // Persist cover progress locally & back into the active SavedBookProject
+  const livePages = useMemo<CoverDesignPage[]>(
+    () => pages.map((p) => (p.id === activePageId ? { ...p, doc: rawDoc } : p)),
+    [activePageId, pages, rawDoc],
+  );
+
   useEffect(() => {
-    const payload: StoredCoverState = { paperStock, selectedPresetId, copy, doc };
+    const payload: StoredCoverState = {
+      paperStock,
+      selectedPresetId,
+      copy,
+      doc,
+      pages: livePages,
+      activePageId,
+    };
     try {
       localStorage.setItem(storageKey, JSON.stringify(payload));
     } catch {
@@ -291,7 +348,57 @@ export default function CoverStep({
       onSaveBookCoverRef.current?.(payload);
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [copy, doc, paperStock, selectedPresetId, storageKey]);
+  }, [activePageId, copy, doc, livePages, paperStock, selectedPresetId, storageKey]);
+
+  // ---- Adobe Express-style cover sample pages ----
+  const selectPage = (id: string) => {
+    if (id === activePageId) return;
+    const target = livePages.find((p) => p.id === id);
+    if (!target) return;
+    setPages(livePages);
+    setActivePageId(id);
+    setDoc(target.doc);
+    setSelectedPresetId(target.doc.presetId);
+  };
+
+  const addPage = (nextDoc: CoverDocument, name?: string) => {
+    const id = makePageId();
+    const idx = livePages.findIndex((p) => p.id === activePageId);
+    const page: CoverDesignPage = { id, name: name || `Cover ${livePages.length + 1}`, doc: nextDoc };
+    const next = [...livePages];
+    next.splice(idx < 0 ? next.length : idx + 1, 0, page);
+    setPages(next);
+    setActivePageId(id);
+    setDoc(nextDoc);
+    setSelectedPresetId(nextDoc.presetId);
+  };
+
+  const deletePage = (id: string) => {
+    if (livePages.length <= 1) return;
+    const idx = livePages.findIndex((p) => p.id === id);
+    const next = livePages.filter((p) => p.id !== id);
+    setPages(next);
+    if (id === activePageId) {
+      const fallback = next[Math.max(0, Math.min(next.length - 1, idx - 1))];
+      setActivePageId(fallback.id);
+      setDoc(fallback.doc);
+      setSelectedPresetId(fallback.doc.presetId);
+    }
+  };
+
+  const renamePage = (id: string, name: string) => {
+    setPages(livePages.map((p) => (p.id === id ? { ...p, name: name.trim() || p.name } : p)));
+  };
+
+  const movePage = (id: string, dir: -1 | 1) => {
+    const idx = livePages.findIndex((p) => p.id === id);
+    const to = idx + dir;
+    if (idx < 0 || to < 0 || to >= livePages.length) return;
+    const next = [...livePages];
+    const [moved] = next.splice(idx, 1);
+    next.splice(to, 0, moved);
+    setPages(next);
+  };
 
   // Revoke object URLs on unmount
   useEffect(
@@ -768,6 +875,13 @@ export default function CoverStep({
         }}
         onBackStep={() => flow.setSub("design")}
         onJumpToExport={() => flow.setSub("export")}
+        pages={livePages}
+        activePageId={activePageId}
+        onSelectPage={selectPage}
+        onAddPage={addPage}
+        onDeletePage={deletePage}
+        onRenamePage={renamePage}
+        onMovePage={movePage}
       />
     ),
   };

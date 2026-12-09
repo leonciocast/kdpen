@@ -9,7 +9,13 @@
  *   - Exact 300 DPI print output + optional KDP bleed/trim/safe/spine/barcode guides
  */
 import { PT } from "../print/kdp";
-import { COVER_FONTS, type CoverFontKey } from "./coverFonts";
+import {
+  COVER_FONTS,
+  COVER_FONT_ORDER,
+  CORE_COVER_FONT_KEYS,
+  browserFontFacesFor,
+  type CoverFontKey,
+} from "./coverFonts";
 import {
   createSingleCanvasGradient,
   fillRegionWithUniversalGradient,
@@ -42,55 +48,54 @@ import type {
   SamplePuzzleSnapshot,
 } from "./types";
 
-let fontsPromise: Promise<void> | null = null;
+const facePromises = new Map<string, Promise<void>>();
 
-/** Load all bundled /public/fonts/*.ttf faces into document.fonts so <canvas> matches jsPDF 1:1. */
-export function ensureBrowserCoverFontsLoaded(): Promise<void> {
+function loadFontFace(s: { family: string; file: string; weight: string }): Promise<void> {
+  const id = `${s.family}|${s.weight}`;
+  let p = facePromises.get(id);
+  if (!p) {
+    p = (async () => {
+      try {
+        const ff = new FontFace(s.family, `url(/fonts/${s.file})`, { weight: s.weight, style: "normal" });
+        const loaded = await ff.load();
+        document.fonts.add(loaded);
+      } catch {
+        /* fallback CSS font stack handles offline environments */
+      }
+    })();
+    facePromises.set(id, p);
+  }
+  return p;
+}
+
+/** Lazily load specific cover font families (e.g. a newly picked font or every font previewed in the picker). */
+export function ensureCoverFontsLoaded(keys: CoverFontKey[]): Promise<void> {
   if (typeof window === "undefined" || typeof FontFace === "undefined") {
     return Promise.resolve();
   }
-  if (!fontsPromise) {
-    const specs: { family: string; file: string; weight: string }[] = [
-      { family: "Bebas Neue", file: "BebasNeue-Regular.ttf", weight: "400" },
-      { family: "Bebas Neue", file: "BebasNeue-Regular.ttf", weight: "700" },
-      { family: "Anton", file: "Anton-Regular.ttf", weight: "400" },
-      { family: "Anton", file: "Anton-Regular.ttf", weight: "700" },
-      { family: "Lilita One", file: "LilitaOne-Regular.ttf", weight: "400" },
-      { family: "Lilita One", file: "LilitaOne-Regular.ttf", weight: "700" },
-      { family: "Pacifico", file: "Pacifico-Regular.ttf", weight: "400" },
-      { family: "Pacifico", file: "Pacifico-Regular.ttf", weight: "700" },
-      { family: "Lobster", file: "Lobster-Regular.ttf", weight: "400" },
-      { family: "Lobster", file: "Lobster-Regular.ttf", weight: "700" },
-      { family: "Abril Fatface", file: "AbrilFatface-Regular.ttf", weight: "400" },
-      { family: "Abril Fatface", file: "AbrilFatface-Regular.ttf", weight: "700" },
-      { family: "Alfa Slab One", file: "AlfaSlabOne-Regular.ttf", weight: "400" },
-      { family: "Alfa Slab One", file: "AlfaSlabOne-Regular.ttf", weight: "700" },
-      { family: "DejaVu Sans", file: "DejaVuSans.ttf", weight: "400" },
-      { family: "DejaVu Sans", file: "DejaVuSans-Bold.ttf", weight: "700" },
-      { family: "DejaVu Serif", file: "DejaVuSerif.ttf", weight: "400" },
-      { family: "DejaVu Serif", file: "DejaVuSerif-Bold.ttf", weight: "700" },
-      { family: "Courier Prime", file: "CourierPrime-Regular.ttf", weight: "400" },
-      { family: "Courier Prime", file: "CourierPrime-Bold.ttf", weight: "700" },
-      { family: "Balsamiq Sans", file: "BalsamiqSans-Regular.ttf", weight: "400" },
-      { family: "Balsamiq Sans", file: "BalsamiqSans-Bold.ttf", weight: "700" },
-      { family: "Poppins", file: "Poppins-Regular.ttf", weight: "400" },
-      { family: "Poppins", file: "Poppins-Bold.ttf", weight: "700" },
-      { family: "Atkinson Hyperlegible", file: "AtkinsonHyperlegible-Regular.ttf", weight: "400" },
-      { family: "Atkinson Hyperlegible", file: "AtkinsonHyperlegible-Bold.ttf", weight: "700" },
-    ];
-    fontsPromise = Promise.all(
-      specs.map(async (s) => {
-        try {
-          const ff = new FontFace(s.family, `url(/fonts/${s.file})`, { weight: s.weight, style: "normal" });
-          const loaded = await ff.load();
-          document.fonts.add(loaded);
-        } catch {
-          /* fallback CSS font stack handles offline environments */
-        }
-      }),
-    ).then(() => undefined);
+  return Promise.all(browserFontFacesFor(keys).map(loadFontFace)).then(() => undefined);
+}
+
+/** Load every bundled cover font (used when the font picker opens so each row previews in its own face). */
+export function ensureAllCoverFontsLoaded(): Promise<void> {
+  return ensureCoverFontsLoaded(COVER_FONT_ORDER);
+}
+
+function docFontKeys(doc?: CoverDocument): CoverFontKey[] {
+  if (!doc) return [];
+  const keys: CoverFontKey[] = [];
+  for (const l of doc.layers) {
+    if ((l.kind === "text" || l.kind === "badge") && COVER_FONTS[l.font]) keys.push(l.font);
   }
-  return fontsPromise;
+  return keys;
+}
+
+/**
+ * Load the core bundled /public/fonts/*.ttf faces (plus any extra fonts used by `doc`)
+ * into document.fonts so <canvas> matches jsPDF 1:1.
+ */
+export function ensureBrowserCoverFontsLoaded(doc?: CoverDocument): Promise<void> {
+  return ensureCoverFontsLoaded([...CORE_COVER_FONT_KEYS, ...docFontKeys(doc)]);
 }
 
 const imageCache = new Map<string, Promise<HTMLImageElement | null>>();

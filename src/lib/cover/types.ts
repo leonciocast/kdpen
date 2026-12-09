@@ -572,6 +572,16 @@ export interface CoverDocument {
   layers: CoverLayer[];
 }
 
+/**
+ * One cover sample "page" (Adobe Express-style pages strip). A book can keep several
+ * alternative cover designs side by side; the active page is the one edited and exported.
+ */
+export interface CoverDesignPage {
+  id: string;
+  name: string;
+  doc: CoverDocument;
+}
+
 /** Lightweight, serializable snapshot of 1–3 real puzzles from the built interior for cover previews. */
 export interface SamplePuzzleSnapshot {
   kind: ToolKind;
