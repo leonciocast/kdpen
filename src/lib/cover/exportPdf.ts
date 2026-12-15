@@ -12,8 +12,10 @@ import { jsPDF } from "jspdf";
 import { PT } from "../print/kdp";
 import { fetchFonts, type FontData } from "../print/fonts";
 import {
-  COVER_FONTS,
   filesForCoverFonts,
+  getCoverFontSpec,
+  getCustomCoverFontSpec,
+  isCustomCoverFontKey,
   registerCoverFonts,
   type CoverFontKey,
 } from "./coverFonts";
@@ -67,7 +69,14 @@ export function buildVectorCoverPdf(doc: CoverDocument, spec: KdpCoverSpec, font
     registerCoverFonts(pdf, fams, fonts);
   }
 
-  const pickPdfFont = (key: CoverFontKey) => (fonts ? (COVER_FONTS[key] ?? COVER_FONTS.display).pdfName : "helvetica");
+  const pickPdfFont = (key: CoverFontKey) => {
+    if (!fonts) return "helvetica";
+    if (isCustomCoverFontKey(key)) {
+      const custom = getCustomCoverFontSpec(key);
+      return custom && custom.format === "ttf" ? custom.pdfName : getCoverFontSpec("display").pdfName;
+    }
+    return getCoverFontSpec(key).pdfName;
+  };
 
   // 1. Full-bleed background fill
   const [br, bg, bb] = hexToRgb(doc.background.primaryColor);

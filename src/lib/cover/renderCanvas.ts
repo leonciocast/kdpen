@@ -10,12 +10,14 @@
  */
 import { PT } from "../print/kdp";
 import {
-  COVER_FONTS,
   COVER_FONT_ORDER,
   CORE_COVER_FONT_KEYS,
   browserFontFacesFor,
+  getCoverFontSpec,
+  hasCoverFontSpec,
   type CoverFontKey,
 } from "./coverFonts";
+import { ensureCustomCoverFontsLoaded } from "./customFonts";
 import {
   createSingleCanvasGradient,
   fillRegionWithUniversalGradient,
@@ -85,17 +87,20 @@ function docFontKeys(doc?: CoverDocument): CoverFontKey[] {
   if (!doc) return [];
   const keys: CoverFontKey[] = [];
   for (const l of doc.layers) {
-    if ((l.kind === "text" || l.kind === "badge") && COVER_FONTS[l.font]) keys.push(l.font);
+    if ((l.kind === "text" || l.kind === "badge") && hasCoverFontSpec(l.font)) keys.push(l.font);
   }
   return keys;
 }
 
 /**
- * Load the core bundled /public/fonts/*.ttf faces (plus any extra fonts used by `doc`)
+ * Load the core bundled /public/fonts/*.ttf faces (plus any extra or user-uploaded fonts used by `doc`)
  * into document.fonts so <canvas> matches jsPDF 1:1.
  */
 export function ensureBrowserCoverFontsLoaded(doc?: CoverDocument): Promise<void> {
-  return ensureCoverFontsLoaded([...CORE_COVER_FONT_KEYS, ...docFontKeys(doc)]);
+  return Promise.all([
+    ensureCustomCoverFontsLoaded(),
+    ensureCoverFontsLoaded([...CORE_COVER_FONT_KEYS, ...docFontKeys(doc)]),
+  ]).then(() => undefined);
 }
 
 const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
@@ -141,7 +146,7 @@ export async function preloadDocumentImages(doc: CoverDocument): Promise<Map<str
 }
 
 function cssFontString(font: CoverFontKey, bold: boolean, px: number): string {
-  const spec = COVER_FONTS[font] ?? COVER_FONTS.poster;
+  const spec = getCoverFontSpec(font);
   return `${bold ? "700" : "400"} ${Math.max(4, px).toFixed(2)}px ${spec.css}`;
 }
 

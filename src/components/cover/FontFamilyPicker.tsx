@@ -1,13 +1,27 @@
 "use client";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { BsCheck2, BsChevronDown, BsChevronRight, BsSearch, BsX } from "react-icons/bs";
+import { createPortal } from "react-dom";
+import { BsCheck2, BsChevronDown, BsChevronRight, BsSearch, BsTrash, BsUpload, BsX } from "react-icons/bs";
+import { toast } from "react-toastify";
 import {
   COVER_FONTS,
   COVER_FONT_CATEGORY_LABELS,
   COVER_FONT_ORDER,
+  getCoverFontSpec,
+  hasCoverFontSpec,
+  isCustomCoverFontKey,
+  listCustomCoverFontSpecs,
   type CoverFontCategory,
   type CoverFontKey,
+  type CustomCoverFontKey,
+  type CustomCoverFontSpec,
 } from "@/lib/cover/coverFonts";
+import {
+  deleteCustomCoverFont,
+  ensureCustomCoverFontsLoaded,
+  subscribeCustomCoverFonts,
+  uploadCustomCoverFont,
+} from "@/lib/cover/customFonts";
 import { ensureAllCoverFontsLoaded } from "@/lib/cover/renderCanvas";
 
 const CATEGORY_ORDER: CoverFontCategory[] = ["display", "serif", "sans", "script", "handwritten", "retro"];
@@ -65,6 +79,8 @@ export default function FontFamilyPicker({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [fontsTick, setFontsTick] = useState(0);
+  const [uploading, setUploading] = useState(false);
+  const [customFonts, setCustomFonts] = useState<CustomCoverFontSpec[]>(() => listCustomCoverFontSpecs());
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [pos, setPos] = useState<{ top: number; left: number; width: number; maxH: number }>({
     top: 0,
@@ -75,19 +91,31 @@ export default function FontFamilyPicker({
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popRef = useRef<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const uploadInputRef = useRef<HTMLInputElement | null>(null);
 
-  const current = COVER_FONTS[value] ?? COVER_FONTS.display;
+  useEffect(() => {
+    let alive = true;
+    void ensureCustomCoverFontsLoaded().then((list) => {
+      if (alive) setCustomFonts(list);
+    });
+    return subscribeCustomCoverFonts(() => {
+      setCustomFonts(listCustomCoverFontSpecs());
+      setFontsTick((n) => n + 1);
+    });
+  }, []);
+
+  const current = getCoverFontSpec(value);
   const sample = (sampleText || "Title").trim().split(/\s+/).slice(0, 2).join(" ").slice(0, 16) || "Title";
 
   const place = useCallback(() => {
     const el = triggerRef.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    const width = Math.max(300, Math.min(360, r.width + 60));
+    const width = Math.max(320, Math.min(368, r.width + 16));
     const spaceBelow = window.innerHeight - r.bottom - 12;
     const spaceAbove = r.top - 12;
     const below = spaceBelow >= 320 || spaceBelow >= spaceAbove;
-    const maxH = Math.max(240, Math.min(520, below ? spaceBelow : spaceAbove));
+    const maxH = Math.max(250, Math.min(520, below ? spaceBelow : spaceAbove));
     const left = Math.max(8, Math.min(window.innerWidth - width - 8, r.left));
     const top = below ? r.bottom + 6 : Math.max(8, r.top - 6 - maxH);
     setPos({ top, left, width, maxH });
@@ -108,8 +136,11 @@ export default function FontFamilyPicker({
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    void ensureAllCoverFontsLoaded().then(() => {
-      if (alive) setFontsTick((n) => n + 1);
+    void Promise.all([ensureAllCoverFontsLoaded(), ensureCustomCoverFontsLoaded()]).then(([, customs]) => {
+      if (alive) {
+        setCustomFonts(customs);
+        setFontsTick((n) => n + 1);
+      }
     });
     const t = window.setTimeout(() => searchRef.current?.focus(), 30);
     const onDown = (e: MouseEvent) => {
@@ -119,6 +150,7 @@ export default function FontFamilyPicker({
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
         e.stopPropagation();
         setOpen(false);
       }
@@ -134,22 +166,29 @@ export default function FontFamilyPicker({
   }, [open]);
 
   const q = query.trim().toLowerCase();
+  const allOrderedKeys = useMemo<CoverFontKey[]>(
+    () => [...customFonts.map((c) => c.key), ...COVER_FONT_ORDER],
+    [customFonts],
+  );
+
   const matches = useMemo(() => {
-    if (!q) return COVER_FONT_ORDER;
+    if (!q) return allOrderedKeys;
     const moodCats = Object.entries(MOOD_HINTS)
       .filter(([word]) => word.includes(q) || q.includes(word))
       .flatMap(([, cats]) => cats);
-    return COVER_FONT_ORDER.filter((k) => {
-      const f = COVER_FONTS[k];
+    return allOrderedKeys.filter((k) => {
+      const f = getCoverFontSpec(k);
       const cat = f.category ?? "sans";
+      const isUploadedMatch = isCustomCoverFontKey(k) && ("uploaded custom my font".includes(q) || q.includes("custom"));
       return (
+        isUploadedMatch ||
         f.familyName.toLowerCase().includes(q) ||
         f.label.toLowerCase().includes(q) ||
         COVER_FONT_CATEGORY_LABELS[cat].toLowerCase().includes(q) ||
         moodCats.includes(cat)
       );
     });
-  }, [q]);
+  }, [allOrderedKeys, q]);
 
   const pick = (k: CoverFontKey) => {
     onChange(k);
@@ -157,29 +196,67 @@ export default function FontFamilyPicker({
     setQuery("");
   };
 
-  const recos = Array.from(new Set(recommended.filter((k) => COVER_FONTS[k]))).slice(0, 6);
-  const used = Array.from(new Set(usedOnCover.filter((k) => COVER_FONTS[k] && k !== value)));
+  const handleUploadFont = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploading(true);
+    try {
+      const uploaded = await uploadCustomCoverFont(file);
+      toast.success(`Uploaded font "${uploaded.familyName}"`);
+      pick(uploaded.key);
+    } catch (err) {
+      toast.error((err as Error).message || "Could not load that font file.");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleDeleteCustomFont = async (e: React.MouseEvent, key: CustomCoverFontKey, name: string) => {
+    e.stopPropagation();
+    await deleteCustomCoverFont(key);
+    if (value === key) {
+      onChange("display");
+    }
+    toast.info(`Removed custom font "${name}".`);
+  };
+
+  const recos = Array.from(new Set(recommended.filter((k) => hasCoverFontSpec(k)))).slice(0, 6);
+  const used = Array.from(new Set(usedOnCover.filter((k) => hasCoverFontSpec(k) && k !== value)));
 
   const row = (k: CoverFontKey) => {
-    const f = COVER_FONTS[k];
+    const f = getCoverFontSpec(k);
     const active = k === value;
+    const isCustom = isCustomCoverFontKey(k);
     return (
-      <button
-        key={k}
-        type="button"
-        role="option"
-        aria-selected={active}
-        className={`pg-fontpick-row ${active ? "active" : ""}`}
-        onClick={() => pick(k)}
-        data-testid={`font-option-${k}`}
-        title={f.label}
-      >
-        <span className="pg-fontpick-row-name">{f.familyName}</span>
-        <span className="pg-fontpick-row-sample" style={{ fontFamily: f.css }}>
-          {sample}
-        </span>
-        <span className="pg-fontpick-row-check">{active ? <BsCheck2 /> : null}</span>
-      </button>
+      <div key={k} className="pg-fontpick-row-wrap">
+        <button
+          type="button"
+          role="option"
+          aria-selected={active}
+          className={`pg-fontpick-row ${active ? "active" : ""}`}
+          onClick={() => pick(k)}
+          data-testid={`font-option-${k}`}
+          title={f.label}
+        >
+          <span className="pg-fontpick-row-name">{f.familyName}</span>
+          <span className="pg-fontpick-row-sample" style={{ fontFamily: f.css }}>
+            {sample}
+          </span>
+          <span className="pg-fontpick-row-check">{active ? <BsCheck2 /> : null}</span>
+        </button>
+        {isCustom && (
+          <button
+            type="button"
+            className="pg-fontpick-del-btn"
+            title={`Remove uploaded font "${f.familyName}"`}
+            aria-label={`Remove ${f.familyName}`}
+            onClick={(e) => void handleDeleteCustomFont(e, k, f.familyName)}
+          >
+            <BsTrash size={12} />
+          </button>
+        )}
+      </div>
     );
   };
 
@@ -203,21 +280,23 @@ export default function FontFamilyPicker({
         <BsChevronDown className="pg-fontpick-trigger-caret" />
       </button>
 
-      {open && (
-        <div
-          ref={popRef}
-          className="pg-fontpick-pop"
-          style={{ top: pos.top, left: pos.left, width: pos.width, maxHeight: pos.maxH }}
-          role="listbox"
-          aria-label="Choose a font family"
-          data-testid={`${testId}-popover`}
-          data-fonts-tick={fontsTick}
-        >
+      {open &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={popRef}
+            className="pg-fontpick-pop"
+            style={{ top: pos.top, left: pos.left, width: pos.width, maxHeight: pos.maxH }}
+            role="listbox"
+            aria-label="Choose a font family"
+            data-testid={`${testId}-popover`}
+            data-fonts-tick={fontsTick}
+          >
           <div className="pg-fontpick-search">
             <BsSearch />
             <input
               ref={searchRef}
-              type="search"
+              type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search fonts or a mood (bold, elegant, fun…)"
@@ -225,29 +304,46 @@ export default function FontFamilyPicker({
               data-testid={`${testId}-search`}
             />
             {query && (
-              <button type="button" aria-label="Clear search" onClick={() => setQuery("")}>
-                <BsX />
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => {
+                  setQuery("");
+                  searchRef.current?.focus();
+                }}
+              >
+                <BsX size={16} />
               </button>
             )}
           </div>
 
           <div className="pg-fontpick-scroll">
+            {!q && customFonts.length > 0 && (
+              <div className="pg-fontpick-section">
+                <div className="pg-fontpick-section-title">Your uploaded fonts ({customFonts.length})</div>
+                {customFonts.map((c) => row(c.key))}
+              </div>
+            )}
+
             {!q && recos.length > 0 && (
               <div className="pg-fontpick-section">
                 <div className="pg-fontpick-section-title">Recommended for this cover</div>
                 <div className="pg-fontpick-reco-row">
-                  {recos.map((k) => (
-                    <button
-                      key={k}
-                      type="button"
-                      className={`pg-fontpick-reco ${k === value ? "active" : ""}`}
-                      onClick={() => pick(k)}
-                      title={COVER_FONTS[k].label}
-                    >
-                      <span style={{ fontFamily: COVER_FONTS[k].css }}>{sample}</span>
-                      <small>{COVER_FONTS[k].familyName}</small>
-                    </button>
-                  ))}
+                  {recos.map((k) => {
+                    const spec = getCoverFontSpec(k);
+                    return (
+                      <button
+                        key={k}
+                        type="button"
+                        className={`pg-fontpick-reco ${k === value ? "active" : ""}`}
+                        onClick={() => pick(k)}
+                        title={spec.label}
+                      >
+                        <span style={{ fontFamily: spec.css }}>{sample}</span>
+                        <small>{spec.familyName}</small>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -299,11 +395,33 @@ export default function FontFamilyPicker({
               })
             )}
           </div>
+
           <div className="pg-fontpick-foot">
-            {COVER_FONT_ORDER.length} print-licensed fonts · embedded in your KDP PDF
+            <button
+              type="button"
+              className="pg-fontpick-upload-btn"
+              disabled={uploading}
+              onClick={() => uploadInputRef.current?.click()}
+              data-testid="font-picker-upload-btn"
+            >
+              <BsUpload size={13} />
+              <span>{uploading ? "Loading font…" : "Upload font"}</span>
+            </button>
+            <input
+              ref={uploadInputRef}
+              type="file"
+              accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2"
+              className="d-none"
+              onChange={(e) => void handleUploadFont(e)}
+              data-testid="font-picker-upload-input"
+            />
+            <span className="pg-fontpick-foot-meta">
+              {COVER_FONT_ORDER.length + customFonts.length} fonts · KDP ready
+            </span>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body,
+        )}
     </>
   );
 }

@@ -11,7 +11,7 @@
  *   - Back-cover KDP barcode box: 2.0" wide x 1.2" tall, 0.25" from bottom trim and 0.25" left of spine fold
  */
 import { KDP_MAX_PAGES, KDP_MIN_PAGES, PT, TRIM_SIZES, type TrimKey, paddedPageCount } from "../print/kdp";
-import { COVER_FONTS, type CoverFontKey } from "./coverFonts";
+import { getCoverFontSpec, type CoverFontKey } from "./coverFonts";
 import type {
   CoverDocument,
   CoverLayer,
@@ -466,7 +466,7 @@ export function measureTextInkSpreadBounds(
   const ctx = getBrowserMeasureCtx();
   const applyCtxFont = (sizePx: number) => {
     if (!ctx) return;
-    const fSpec = COVER_FONTS[layer.font] ?? COVER_FONTS.display;
+    const fSpec = getCoverFontSpec(layer.font);
     ctx.font = `${layer.bold ? 700 : 400} ${sizePx.toFixed(2)}px ${fSpec.css}`;
   };
 

@@ -38,7 +38,7 @@ export type ExtraCoverFontKey =
   | "playball"
   | "ultra";
 
-export type CoverFontKey =
+export type BuiltinCoverFontKey =
   | "condensed"
   | "poster"
   | "chunky"
@@ -48,6 +48,14 @@ export type CoverFontKey =
   | "slab"
   | FontKey
   | ExtraCoverFontKey;
+
+export type CustomCoverFontKey = `custom:${string}`;
+
+export type CoverFontKey = BuiltinCoverFontKey | CustomCoverFontKey;
+
+export function isCustomCoverFontKey(key: string): key is CustomCoverFontKey {
+  return typeof key === "string" && key.startsWith("custom:");
+}
 
 export type CoverFontCategory = "display" | "serif" | "sans" | "script" | "handwritten" | "retro";
 
@@ -127,7 +135,7 @@ const EXTRA_COVER_FONTS: Record<ExtraCoverFontKey, CoverFontSpec> = {
   ultra: extraFont("ultra", "Ultra", "Ultra", "serif", "Georgia, serif"),
 };
 
-const BASE_COVER_FONTS: Record<Exclude<CoverFontKey, ExtraCoverFontKey>, CoverFontSpec> = {
+const BASE_COVER_FONTS: Record<Exclude<BuiltinCoverFontKey, ExtraCoverFontKey>, CoverFontSpec> = {
   condensed: {
     key: "condensed",
     label: "Blockbuster Tall (Bebas Neue)",
@@ -247,7 +255,7 @@ const BASE_COVER_FONTS: Record<Exclude<CoverFontKey, ExtraCoverFontKey>, CoverFo
   },
 };
 
-const BASE_CATEGORIES: Record<Exclude<CoverFontKey, ExtraCoverFontKey>, CoverFontCategory> = {
+const BASE_CATEGORIES: Record<Exclude<BuiltinCoverFontKey, ExtraCoverFontKey>, CoverFontCategory> = {
   condensed: "display",
   poster: "display",
   chunky: "display",
@@ -263,21 +271,59 @@ const BASE_CATEGORIES: Record<Exclude<CoverFontKey, ExtraCoverFontKey>, CoverFon
   sans: "sans",
 };
 
-for (const k of Object.keys(BASE_COVER_FONTS) as Exclude<CoverFontKey, ExtraCoverFontKey>[]) {
+for (const k of Object.keys(BASE_COVER_FONTS) as Exclude<BuiltinCoverFontKey, ExtraCoverFontKey>[]) {
   BASE_COVER_FONTS[k].category = BASE_CATEGORIES[k];
 }
 
-export const COVER_FONTS: Record<CoverFontKey, CoverFontSpec> = {
+export const COVER_FONTS: Record<BuiltinCoverFontKey, CoverFontSpec> = {
   ...BASE_COVER_FONTS,
   ...EXTRA_COVER_FONTS,
 };
 
-/** Short family name ("Bebas Neue") for compact pickers, e.g. Adobe Express-style font dropdowns. */
-export function coverFontDisplayName(key: CoverFontKey): string {
-  return (COVER_FONTS[key] ?? COVER_FONTS.display).familyName;
+export interface CustomCoverFontSpec extends CoverFontSpec {
+  key: CustomCoverFontKey;
+  format: "ttf" | "otf" | "woff" | "woff2";
+  dataBase64: string;
 }
 
-export const COVER_FONT_ORDER: CoverFontKey[] = [
+const customFontRegistry = new Map<CustomCoverFontKey, CustomCoverFontSpec>();
+
+export function registerCustomCoverFontSpec(spec: CustomCoverFontSpec): void {
+  customFontRegistry.set(spec.key, spec);
+}
+
+export function unregisterCustomCoverFontSpec(key: CustomCoverFontKey): void {
+  customFontRegistry.delete(key);
+}
+
+export function getCustomCoverFontSpec(key: string): CustomCoverFontSpec | undefined {
+  return isCustomCoverFontKey(key) ? customFontRegistry.get(key) : undefined;
+}
+
+export function listCustomCoverFontSpecs(): CustomCoverFontSpec[] {
+  return Array.from(customFontRegistry.values());
+}
+
+/** Resolve any built-in or user-uploaded custom font key safely. */
+export function getCoverFontSpec(key: CoverFontKey): CoverFontSpec {
+  if (isCustomCoverFontKey(key)) {
+    const custom = customFontRegistry.get(key);
+    if (custom) return custom;
+  }
+  return (COVER_FONTS as Record<string, CoverFontSpec>)[key] ?? COVER_FONTS.display;
+}
+
+export function hasCoverFontSpec(key: CoverFontKey): boolean {
+  if (isCustomCoverFontKey(key)) return customFontRegistry.has(key);
+  return key in COVER_FONTS;
+}
+
+/** Short family name ("Bebas Neue") for compact pickers, e.g. Adobe Express-style font dropdowns. */
+export function coverFontDisplayName(key: CoverFontKey): string {
+  return getCoverFontSpec(key).familyName;
+}
+
+export const COVER_FONT_ORDER: BuiltinCoverFontKey[] = [
   "condensed",
   "poster",
   "chunky",
@@ -297,13 +343,14 @@ export const COVER_FONT_ORDER: CoverFontKey[] = [
 ];
 
 /** Font keys that ship with the editor's first paint (all others load lazily when used or previewed). */
-export const CORE_COVER_FONT_KEYS: CoverFontKey[] = COVER_FONT_ORDER.slice(0, 13);
+export const CORE_COVER_FONT_KEYS: BuiltinCoverFontKey[] = COVER_FONT_ORDER.slice(0, 13);
 
-/** Every distinct (family, file, weight) face for browser FontFace registration. */
+/** Every distinct (family, file, weight) face for browser FontFace registration (built-in /public/fonts only). */
 export function browserFontFacesFor(keys: CoverFontKey[]): { family: string; file: string; weight: string }[] {
   const out: { family: string; file: string; weight: string }[] = [];
   const seen = new Set<string>();
   for (const k of keys) {
+    if (isCustomCoverFontKey(k)) continue;
     const f = COVER_FONTS[k];
     if (!f) continue;
     for (const [file, weight] of [
@@ -322,7 +369,8 @@ export function browserFontFacesFor(keys: CoverFontKey[]): { family: string; fil
 export function filesForCoverFonts(families: CoverFontKey[]): string[] {
   const unique = new Set<string>();
   for (const k of families) {
-    const spec = COVER_FONTS[k] ?? COVER_FONTS.display;
+    if (isCustomCoverFontKey(k)) continue;
+    const spec = getCoverFontSpec(k);
     unique.add(spec.regularFile);
     unique.add(spec.boldFile);
   }
@@ -332,7 +380,24 @@ export function filesForCoverFonts(families: CoverFontKey[]): string[] {
 export function registerCoverFonts(pdf: jsPDF, families: CoverFontKey[], data: FontData): void {
   const addedVfs = new Set<string>();
   for (const k of families) {
-    const f = COVER_FONTS[k] ?? COVER_FONTS.display;
+    if (isCustomCoverFontKey(k)) {
+      const custom = customFontRegistry.get(k);
+      // jsPDF natively embeds TTF; WOFF/WOFF2/OTF custom fonts are composited at 300 DPI via browser canvas.
+      if (custom && custom.format === "ttf" && custom.dataBase64) {
+        if (!addedVfs.has(custom.regularFile)) {
+          pdf.addFileToVFS(custom.regularFile, custom.dataBase64);
+          addedVfs.add(custom.regularFile);
+        }
+        try {
+          pdf.addFont(custom.regularFile, custom.pdfName, "normal");
+          pdf.addFont(custom.regularFile, custom.pdfName, "bold");
+        } catch {
+          /* fallback handled cleanly when custom TTF uses unsupported CFF tables */
+        }
+      }
+      continue;
+    }
+    const f = getCoverFontSpec(k);
     for (const [file, style] of [
       [f.regularFile, "normal"],
       [f.boldFile, "bold"],

@@ -16,7 +16,15 @@ import {
   CORE_COVER_FONT_KEYS,
   browserFontFacesFor,
   filesForCoverFonts,
+  getCoverFontSpec,
+  unregisterCustomCoverFontSpec,
 } from "../src/lib/cover/coverFonts";
+import {
+  ensureCustomCoverFontsLoaded,
+  parseCustomFontFormat,
+  parseFontDisplayNameFromFile,
+  registerInMemoryCustomFont,
+} from "../src/lib/cover/customFonts";
 import { makeKdpCoverSpec } from "../src/lib/cover/kdpCover";
 import { nodeFonts } from "../src/lib/print/nodeFonts";
 
@@ -66,6 +74,44 @@ describe("Cover Studio font families", () => {
     const pdf = buildVectorCoverPdf(doc, spec, nodeFonts());
     const raw = pdf.output();
     expect(raw).toContain("BangersCover");
+  });
+
+  it("parses, registers, and embeds a user-uploaded custom TTF font cleanly", async () => {
+    expect(parseCustomFontFormat("MyBrandFont-Regular.TTF")).toBe("ttf");
+    expect(parseCustomFontFormat("display.woff2")).toBe("woff2");
+    expect(parseCustomFontFormat("notes.txt")).toBeNull();
+    expect(parseFontDisplayNameFromFile("PlayfairDisplay-Regular.ttf")).toBe("Playfair Display");
+
+    const sampleTtfB64 = fs.readFileSync(path.join(FONT_DIR, "Bangers-Regular.ttf")).toString("base64");
+    expect(await ensureCustomCoverFontsLoaded()).toEqual([]);
+    const customSpec = registerInMemoryCustomFont({
+      key: "custom:my-brand-title",
+      familyName: "My Brand Title",
+      fileName: "MyBrandTitle.ttf",
+      format: "ttf",
+      dataBase64: sampleTtfB64,
+      addedAt: new Date().toISOString(),
+    });
+    try {
+      expect((await ensureCustomCoverFontsLoaded()).map((c) => c.key)).toContain(customSpec.key);
+      expect(getCoverFontSpec(customSpec.key).familyName).toBe("My Brand Title");
+      expect(filesForCoverFonts([customSpec.key, "poster"])).toEqual(["Anton-Regular.ttf"]);
+
+      resetBookVaultForTests();
+      const book = await createStarterBookFromPreset("low-wordsearch-es");
+      const cover = ensureSavedBookCover(book);
+      const doc = {
+        ...cover.doc,
+        layers: cover.doc.layers.map((l) =>
+          l.kind === "text" && l.role === "front-title" ? { ...l, font: customSpec.key } : l,
+        ),
+      };
+      const spec = makeKdpCoverSpec(book.trim, book.pageCount, cover.paperStock);
+      const pdf = buildVectorCoverPdf(doc, spec, nodeFonts());
+      expect(pdf.output()).toContain("MyBrandTitleUserCover");
+    } finally {
+      unregisterCustomCoverFontSpec(customSpec.key);
+    }
   });
 });
 
